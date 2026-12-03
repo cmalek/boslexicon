@@ -132,3 +132,8 @@ graphify-out/[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]/
 
 # graphify hook cache
 graphify-out/cache/hook_sessions/
+
+# University of Glasgow Helsinki Corpus. Download from the distributor;
+# do not vendor the XML or the browser PDFs.
+HC_XML_Master_v9f.xml
+XML Helsinki Corpus Browser*.pdf
