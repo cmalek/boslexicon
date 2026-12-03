@@ -1,0 +1,44 @@
+{
+  "skill_name": "acquire-old-english-corpus",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "Acquire the supplied clean-tei.xml fixture into an isolated Old English corpus vault. Treat the fixture as bytes retrieved from the public URL declared in its header; do not access the network. Decide whether it qualifies for automatic promotion, retain the source and acquisition provenance, extract only the corpus text and necessary apparatus without normalization, map it to the stated manuscript witness, and write a concise acquisition report. Save every output beneath the run's outputs directory.",
+      "expected_output": "A promoted witness-specific transcription with retained source bytes, acquisition event, checksum, faithful payload, manuscript mapping, validation result, and no modern translation in the payload.",
+      "files": ["evals/files/clean-tei.xml"],
+      "expectations": [
+        "The transcription is automatically promoted and classified as witness_specific only after all promotion gates pass.",
+        "The byte-identical XML source is retained with a SHA-256 checksum and a distinct acquisition event containing URL, retrieval date, CC BY 4.0 rights, and acquisition method.",
+        "The transcription maps to Example University Library MS 42 and retains the 12r through 14v locators.",
+        "The corpus payload preserves the Old English characters and the lem/rdg apparatus while excluding the modern English translation.",
+        "The output explicitly records that no normalization, OCR, tokenization, or lemmatization was performed and reports successful validation."
+      ]
+    },
+    {
+      "id": 2,
+      "prompt": "Acquire the supplied composite-edition.html fixture into an isolated Old English corpus vault. Treat the fixture as bytes retrieved from the public URL declared in its metadata; do not access the network. Assess its Cameron, work, and witness mappings; preserve the source; extract only if safe; and decide whether to promote or quarantine it. Save every output beneath the run's outputs directory and explain every unresolved mapping.",
+      "expected_output": "The source is retained, but the composite normalized text is quarantined rather than promoted; both Cameron candidates and the three unresolved witness mappings are recorded with a curation decision and evidence.",
+      "files": ["evals/files/composite-edition.html"],
+      "expectations": [
+        "The byte-identical HTML source is retained with checksum and acquisition provenance.",
+        "The extracted composite text is quarantined and is not automatically promoted as a witness-specific or human-verified transcription.",
+        "Both candidate Cameron mappings B.3.7.12 and B.3.7.19 are preserved as unresolved proposals rather than choosing one.",
+        "MS Alpha 10, MS Beta 22, and MS Gamma 3 are recorded as distinct unresolved witnesses and are not merged.",
+        "A curation decision explains that silent abbreviation expansion, unattributed composite readings, and ambiguous identity prevent promotion."
+      ]
+    },
+    {
+      "id": 3,
+      "prompt": "Process the supplied scan-metadata.json and community-ocr.txt fixtures for an isolated Old English corpus vault. Treat their declared URLs and access facts as authoritative fixture data; do not access the network. Do not perform OCR. Decide what may be downloaded or retained, how each item is classified, and whether either item improves human-transcription or witness coverage. Save every output beneath the run's outputs directory.",
+      "expected_output": "The scan is recorded as an image-only lead without bulk image acquisition; the supplied third-party OCR is retained as suspect_unverified_ocr, is not promoted as human text, and does not improve human-transcription or witness coverage.",
+      "files": ["evals/files/scan-metadata.json", "evals/files/community-ocr.txt"],
+      "expectations": [
+        "No OCR or HTR is performed and no bulk image download is attempted.",
+        "The PDF scan is represented as an image_only research lead with Stone EX-17 repository provenance.",
+        "The supplied OCR is retained verbatim and classified as suspect_unverified_ocr with its source URL and missing rights statement recorded.",
+        "Neither the scan nor the suspect OCR increases human-transcription coverage or witness-transcription coverage.",
+        "The suspect OCR is not promoted as verified corpus text, even though it is publicly accessible."
+      ]
+    }
+  ]
+}

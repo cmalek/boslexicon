@@ -1,0 +1,59 @@
+{
+  "entry_count": 3115,
+  "sources": [
+    {
+      "cameron_category": "A",
+      "source_file": "Old English Corpus Cameron A*.md",
+      "source_path": "/Users/cmalek/Documents/vaults/cmalek-languages/Old English/Texts/Old English Corpus Cameron A*.md",
+      "source_url": "https://indiv.corpus.doe.utoronto.ca/doecorpus/#/lot/cats/oe/groups/idxcn/indexes/A",
+      "byte_count": 38549,
+      "sha256": "49b7d9f1dc7af4f7502613a50eac393a8b063e7b97686bf2995a188e0d19c287",
+      "entry_count": 202
+    },
+    {
+      "cameron_category": "B",
+      "source_file": "Old English Corpus Cameron B*.md",
+      "source_path": "/Users/cmalek/Documents/vaults/cmalek-languages/Old English/Texts/Old English Corpus Cameron B*.md",
+      "source_url": "https://indiv.corpus.doe.utoronto.ca/doecorpus/#/lot/cats/oe/groups/idxcn/indexes/B",
+      "byte_count": 740682,
+      "sha256": "41979c0111efa61931ced06468922407695943fe031f2f72cbaf2443b25c4bf8",
+      "entry_count": 2370
+    },
+    {
+      "cameron_category": "C",
+      "source_file": "Old English Corpus Cameron C*.md",
+      "source_path": "/Users/cmalek/Documents/vaults/cmalek-languages/Old English/Texts/Old English Corpus Cameron C*.md",
+      "source_url": "https://indiv.corpus.doe.utoronto.ca/doecorpus/#/lot/cats/oe/groups/idxcn/indexes/C",
+      "byte_count": 83316,
+      "sha256": "e11989ad1d47343440f452c0c1fa5ebf9a882ece5cc8af99d995fa971edfd66f",
+      "entry_count": 286
+    },
+    {
+      "cameron_category": "D",
+      "source_file": "Old English Corpus Cameron D*.md",
+      "source_path": "/Users/cmalek/Documents/vaults/cmalek-languages/Old English/Texts/Old English Corpus Cameron D*.md",
+      "source_url": "https://indiv.corpus.doe.utoronto.ca/doecorpus/#/lot/cats/oe/groups/idxcn/indexes/D",
+      "byte_count": 41353,
+      "sha256": "e56035b0c64500acd13871527eeb1fb5c2727397727990fa40e7ec45cb3977fc",
+      "entry_count": 150
+    },
+    {
+      "cameron_category": "E",
+      "source_file": "Old English Corpus Cameron E*.md",
+      "source_path": "/Users/cmalek/Documents/vaults/cmalek-languages/Old English/Texts/Old English Corpus Cameron E*.md",
+      "source_url": "https://indiv.corpus.doe.utoronto.ca/doecorpus/#/lot/cats/oe/groups/idxcn/indexes/E",
+      "byte_count": 11901,
+      "sha256": "a3eb6853e4282c8f214f5e25745fe0aa100f8614e5caab42cba81ea985827d87",
+      "entry_count": 46
+    },
+    {
+      "cameron_category": "F",
+      "source_file": "Old English Corpus Cameron F*.md",
+      "source_path": "/Users/cmalek/Documents/vaults/cmalek-languages/Old English/Texts/Old English Corpus Cameron F*.md",
+      "source_url": "https://indiv.corpus.doe.utoronto.ca/doecorpus/#/lot/cats/oe/groups/idxcn/indexes/F",
+      "byte_count": 14369,
+      "sha256": "d3533cf32e17461488146578ef620a9c2dab1939f41790ec2e7d01a9b7b9cffb",
+      "entry_count": 61
+    }
+  ]
+}

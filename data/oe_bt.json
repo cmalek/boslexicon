@@ -1,0 +1,149 @@
+ōþīende
+[
+    {
+        "source": "a@<B>a;</B> <I>prep. acc. To, for;</I> in :-- A worlda world <I>to</I> or <I>in an age of ages ;</I> in seculorum seculum, Ps. Th. 18, 8, =on worlda world, Ps. Lamb. 20, 5, = on worulda world, Ps. Th. 103, 6.@a,-a,a-",
+        "headword": "a",
+        "part_of_speech": "preposition",
+        "governs": "accusative",
+        "senses": [
+            {
+                "definition": "To, for; in",
+                "attestations": [
+                    {
+                        "text": "A worlda world",
+                        "translations": [
+                            {
+                                "text": "to or in an age of ages",
+                                "language": "english"
+                            },
+                            {
+                                "text": "in seculorum seculum",
+                                "language": "latin"
+                            }
+                        ],
+                        "sources": [
+                            "Ps. Th. 18, 8"
+                        ]
+                    },
+                    {
+                        "text": "on worlda world",
+                        "translations": [],
+                        "sources": [
+                            "Ps. Lamb. 20, 5"
+                        ]
+                    },
+                    {
+                        "text": "on worulda world",
+                        "translations": [],
+                        "sources": [
+                            "Ps. Th. 103, 6"
+                        ]
+                    }
+                ]
+            }
+        ],
+        "variants": [
+            "-a",
+            "a-"
+        ]
+    },
+    {
+        "source": "aad@<B>aad</B> <I>a pile</I> :-- He mycelne aad gesomnode <I>he gathered a great pile,</I> Bd. 3, 16; S. 542, 22. v. ād.@aad",
+        "headword": "aad",
+        "part_of_speech": "noun",
+        "senses": [
+            {
+                "definition": "a pile",
+                "attestations": [
+                    {
+                        "text": "He mycelne aad gesomnode",
+                        "translations": [
+                            {
+                                "text": "he gathered a great pile",
+                                "language": "english"
+                            }
+                        ],
+                        "sources": [
+                            "Bd. 3, 16",
+                            "S. 542, 22"
+                        ]
+                    }
+                ]
+            }
+        ],
+        "variants": [
+            "ād"
+        ]
+    },
+    {
+        "source": "abacan@<B>a-bacan,</B> ic -bace, ðū -bæcest, -bæcst, he -bæceþ, -bæcþ, <I>pl.</I> -bacaþ; <I>p.</I> -bōc, <I>pl.</I> -bōcon; <I>pp.</I> -bacen <I>To bake;</I> pinsere, coquere :-- Se hlāf þurh fȳres hǣtan abacen <I>the bread baked by the heat of fire.</I> Homl. Pasc. Daye, A. D, 1567, p. 30, 8; Lisl. 410, 1623, p. 4, 16; Homl. Th. ii. p. 268, 9.@a-bacan",
+        "headword": "a-bacan",
+        "part_of_speech": "verb",
+        "inflections": [
+            {
+                "1_indicative_singular_present": ["-bace"],
+                "2_indicative_singular_present": ["-bæcest", "-bæcst"],
+                "3_indicative_singular_present": ["-bæceþ", "-bæcþ"],
+                "1_indicative_plural_present": ["-bacaþ"],
+                "3_indicative_singular_past": ["-bōc"],
+                "3_indicative_plural_past": ["-bōcon"],
+                "past_participle": ["-bacen"]
+            }
+        ],
+        "senses": [
+            {
+                "definition": "To bake, pinsere, coquere",
+                "attestations": [
+                    {
+                        "text": "Se hlāf þurh fȳres hǣtan abacen",
+                        "translations": [
+                            {
+                                "text": "the bread baked by the heat of fire",
+                                "language": "english"
+                            }
+                        ],
+                        "sources": [
+                            "Homl. Pasc. Daye, A. D, 1567, p. 30, 8",
+                            "Lisl. 410, 1623, p. 4, 16",
+                            "Homl. Th. ii. p. 268, 9"
+                        ]
+                    }
+                ]
+            }
+        ]
+    },
+    {
+        "source": "abboda@<B>abboda,</B> an; <I>m. An abbot;</I> abbas :-- Swā gebireþ abbodan <I>as becometh abbots,</I> L. I. P. 13; Th. ii. 320, 35. v. abbad.@abboda",
+        "headword": "abboda",
+        "part_of_speech": "noun",
+        "inflections": [
+            {
+                "*": ["an"]
+            }
+        ],
+        "gender": "masculine",
+        "senses": [
+            {
+                "definition": "An abbot, abbas",
+                "attestations": [
+                    {
+                        "text": "Swā gebireþ abbodan",
+                        "translations": [
+                            {
+                                "text": "as becometh abbots",
+                                "language": "english"
+                            }
+                        ],
+                        "sources": [
+                            "L. I. P. 13",
+                            "Th. ii. 320, 35"
+                        ]
+                    }
+                ]
+            }
+        ],
+        "variants": [
+            "abbad"
+        ]
+    },
+]

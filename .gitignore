@@ -127,3 +127,8 @@ tags
 *.db-wal
 graphify-out/cache/last_query_stamp
 graphify-out/[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]/
+# macOS
+.DS_Store
+
+# graphify hook cache
+graphify-out/cache/hook_sessions/

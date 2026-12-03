@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<TEI xmlns="http://www.tei-c.org/ns/1.0">
+  <teiHeader>
+    <fileDesc>
+      <titleStmt>
+        <title>Homily for the First Sunday in Lent</title>
+        <editor>Æthelred Example</editor>
+      </titleStmt>
+      <publicationStmt>
+        <publisher>Example University Manuscripts</publisher>
+        <availability status="free"><licence>CC BY 4.0</licence></availability>
+        <idno type="URL">https://example.edu/oe/homily-lent.xml</idno>
+      </publicationStmt>
+      <sourceDesc>
+        <msDesc>
+          <msIdentifier>
+            <institution>Example University Library</institution>
+            <idno>MS 42</idno>
+          </msIdentifier>
+          <msContents><msItem><locus from="12r" to="14v"/></msItem></msContents>
+        </msDesc>
+      </sourceDesc>
+    </fileDesc>
+    <revisionDesc><change when="2024-03-01">Diplomatic transcription reviewed against manuscript images.</change></revisionDesc>
+  </teiHeader>
+  <text>
+    <body>
+      <div type="old-english-text" xml:lang="ang">
+        <pb n="12r"/><p>Her ongynð seo halige ræding.</p>
+        <p>Þa cwæð se lareow <app><lem>soðlice</lem><rdg wit="#MS42">soþlice</rdg></app> to þam folce.</p>
+        <pb n="14v"/><p>Amen.</p>
+      </div>
+      <div type="translation" xml:lang="en"><p>Here begins the holy reading.</p></div>
+    </body>
+  </text>
+</TEI>

@@ -34,6 +34,13 @@ boslexicon
 
    changelog
 
+.. toctree::
+   :maxdepth: 2
+   :caption: Decisions
+   :hidden:
+
+   adr/index
+
 Current version is |release|.
 
 ``boslexicon`` is a Python command-line tool for

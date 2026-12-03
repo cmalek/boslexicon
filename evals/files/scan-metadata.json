@@ -1,0 +1,13 @@
+{
+  "title": "Runic Stone Example",
+  "source_url": "https://archive.example.org/items/runic-stone-scan",
+  "access": "public",
+  "rights": "public domain scan",
+  "format": "application/pdf",
+  "content": "page images only",
+  "embedded_text": false,
+  "object_identifier": "Stone EX-17",
+  "repository": "Example Antiquities Repository",
+  "repository_catalogue_url": "https://museum.example.org/object/EX-17",
+  "bulk_image_download_requested": false
+}
