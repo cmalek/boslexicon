@@ -277,6 +277,74 @@ class TestOpenRunResume:
         assert list(INSTANCE_B) not in record["successes"]
 
 
+class TestCrashBetweenRunWriteAndLedgerWrite:
+    """
+    ``run.json`` is saved before ``ledger.json``, so a crash between the
+    two writes leaves a repair recorded in ``run.json`` while the stale
+    ledger row it replaces is still on disk. The next call must not
+    refetch that instance, must drop the stale row once it runs again,
+    and must not count that row as both a failure and a repair in the
+    meantime.
+    """
+
+    @staticmethod
+    def _simulate_crash(tmp_path):
+        # `run.json` already shows INSTANCE_B as a repair, as if the
+        # process died right after that write landed...
+        run_record = {
+            "flag": FLAG,
+            "status": "running",
+            "start": [list(INSTANCE_A), list(INSTANCE_B)],
+            "successes": [],
+            "repairs": [list(INSTANCE_B)],
+        }
+        (tmp_path / "run.json").write_text(
+            json.dumps(run_record), encoding="utf-8"
+        )
+        # ...but `ledger.json` was never rewritten: INSTANCE_B's row,
+        # which that repair was supposed to replace, is still there.
+        stale_rows = [
+            {
+                "raw_line": INSTANCE_B.raw_line,
+                "offset": INSTANCE_B.offset,
+                "flag": FLAG,
+                "reason": "anchor",
+                "query_words": [],
+                "field": None,
+                "passage": None,
+            }
+        ]
+        (tmp_path / "ledger.json").write_text(
+            json.dumps(stale_rows), encoding="utf-8"
+        )
+
+    def test_counts_do_not_double_count_the_stale_row(self, tmp_path):
+        self._simulate_crash(tmp_path)
+
+        result = counts(tmp_path, FLAG)
+
+        assert result.repairs == 1
+        assert result.failed == 0
+
+    def test_next_open_run_does_not_refetch_and_drops_the_stale_row(
+        self, tmp_path
+    ):
+        self._simulate_crash(tmp_path)
+
+        # INSTANCE_B's raw line is still gone from the file.
+        result = open_run(tmp_path, FLAG, [INSTANCE_A])
+
+        assert INSTANCE_B not in result.to_fetch
+        assert result.to_fetch == (INSTANCE_A,)
+
+        rows = _read_json(tmp_path / "ledger.json")
+        assert rows == []
+
+        final_counts = counts(tmp_path, FLAG)
+        assert final_counts.repairs == 1
+        assert final_counts.failed == 0
+
+
 class TestOpenRunOtherFlagRunning:
     """A ``running`` snapshot for a different flag is left untouched."""
 

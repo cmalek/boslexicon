@@ -126,7 +126,8 @@ class Counts:
         started: The snapshot's instance count.
         successful: How many start instances were written.
         failed: How many of this flag's ledger rows are still present
-            among the start instances.
+            among the start instances, excluding any instance that is
+            already a success or a repair.
         repairs: How many start instances were dropped as a repair.
         attempted: `successful` plus `failed` plus `repairs`.
 
@@ -298,8 +299,12 @@ def _resume(directory: Path, run: Run, instances: Sequence[Instance]) -> OpenRun
 
     updated = _maybe_finish(replace(run, repairs=tuple(repairs)), kept_ledger)
 
-    _save_ledger(directory, kept_ledger)
+    # Save the run first. If a crash happens between these two writes,
+    # the repair is already recorded in `run.json`, and the stale ledger
+    # row (still on disk) is dropped again, harmlessly, the next time
+    # this flag's run is opened.
     _save_run(directory, updated)
+    _save_ledger(directory, kept_ledger)
 
     excluded = (
         set(updated.successes)
@@ -334,8 +339,9 @@ def _start_new(
         flag=flag, status="running", start=instances, successes=(), repairs=()
     )
 
-    _save_ledger(directory, kept_ledger)
+    # Save the run first; see `_resume` for why.
     _save_run(directory, new_run)
+    _save_ledger(directory, kept_ledger)
 
     to_fetch = tuple(i for i in instances if i not in surviving)
     return OpenRun(must_exit=False, to_fetch=to_fetch)
@@ -460,8 +466,15 @@ def counts(directory: Path, flag: str) -> Counts:
 
     ledger = _load_ledger(directory)
     start_set = set(run.start)
+    successes_set = set(run.successes)
+    repairs_set = set(run.repairs)
     failed = sum(
-        1 for row in ledger if row.flag == flag and row.instance in start_set
+        1
+        for row in ledger
+        if row.flag == flag
+        and row.instance in start_set
+        and row.instance not in successes_set
+        and row.instance not in repairs_set
     )
     successful = len(run.successes)
     repairs = len(run.repairs)
