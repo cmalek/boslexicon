@@ -81,6 +81,22 @@ class TestIsMarked:
     def test_plain_editorial_word_is_not_marked(self):
         assert is_marked("passage", KEYS) is False
 
+    def test_exact_headword_match_does_not_mark_without_an_ending(self):
+        # ADR 0002, rejected options: marking a word just because it is an
+        # exact headword was rejected. An ending is required.
+        assert is_marked("cennan", {"cennan"}) is False
+        assert is_marked("grindan", {"grindan"}) is False
+
+    def test_only_the_longest_matching_ending_is_tried(self):
+        # "fremenne" ends with both "enne" (4 letters) and "ne" (2
+        # letters). The longest is "enne", which strips and rewrites to
+        # "freman". When "freman" is not a key, the word is not marked by
+        # falling through to the shorter "ne", which would otherwise
+        # wrongly reach "fremen".
+        assert is_marked("fremenne", {"fremen"}) is False
+        # When the longest ending's stem *is* the key, the word is marked.
+        assert is_marked("fremenne", {"freman"}) is True
+
 
 class TestToAcute:
     """``to_acute`` converts macrons to acutes; ``ð``/``þ`` are untouched."""

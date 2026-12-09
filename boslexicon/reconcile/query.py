@@ -122,10 +122,13 @@ def is_marked(word: str, keys: Iterable[str]) -> bool:
     Decide whether `word` is Old English.
 
     A word is marked when it contains ``æ``, ``þ``, ``ð``, ``ȝ``, or a
-    macron vowel, or when stripping its longest matching ending (tried
-    longest first) leaves an opening token in `keys` of at least four
-    letters. A key being merely a prefix of the normalized word, with no
-    recognized ending removed, is not a match.
+    macron vowel, or when stripping the single longest ending the word
+    actually ends with (an ending is required; an exact, unstripped match
+    to a key does not mark a word) leaves an opening token in `keys` of
+    at least four letters. A key being merely a prefix of the normalized
+    word, with no recognized ending removed, is not a match. If that one
+    longest ending's stem is not such a key, the word is not marked; a
+    shorter ending is not then tried.
 
     Args:
         word: A candidate word as it stands in the raw line.
@@ -142,14 +145,13 @@ def is_marked(word: str, keys: Iterable[str]) -> bool:
     keys_set = keys if isinstance(keys, (set, frozenset)) else set(keys)
     normalized = normalize_candidate(word)
 
-    if normalized in keys_set and len(normalized) >= 4:
-        return True
-
     for ending, replacement in _ALL_ENDINGS:
         if len(normalized) > len(ending) and normalized.endswith(ending):
+            # This is the longest ending `normalized` ends with, since
+            # `_ALL_ENDINGS` is sorted longest first. Decide on it alone;
+            # do not fall through to a shorter ending.
             stem = normalized[: -len(ending)] + replacement
-            if stem in keys_set and len(stem) >= 4:
-                return True
+            return stem in keys_set and len(stem) >= 4
 
     return False
 
