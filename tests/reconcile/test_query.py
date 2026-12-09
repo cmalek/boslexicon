@@ -8,6 +8,8 @@ opening tokens stands in for ``data/oe_bt.txt``; the unit tests never read
 the real file.
 """
 
+import pytest
+
 from boslexicon.reconcile.query import (
     Query,
     choose_query,
@@ -202,6 +204,34 @@ class TestChooseQuery:
         assert query.words == ("deorc",)
         for word in query.words:
             assert "UNCERTAIN" not in word
+
+    def test_glued_flag_does_not_swallow_a_following_capital_letter(self):
+        # The flag is exactly "UNCERTAIN". The following "H" is not part
+        # of it, even though it is uppercase too, so the right-hand word
+        # is "Hēr", not "ēr".
+        line = "foo UNCERTAINHēr bar"
+        query = choose_query(line, line.index("UNCERTAIN"), KEYS)
+
+        assert query is not None
+        assert "Hēr" in query.words
+        assert "ēr" not in query.words
+        assert "Hér" in query.acute_words
+
+    def test_hyphen_before_the_flag_is_not_glued_to_the_prior_word(self):
+        # The character right after the hyphen is the first character of
+        # the flag, not a letter continuing the word, so "word-" must not
+        # become a candidate.
+        line = "word-UNCERTAIN nextword"
+        query = choose_query(line, line.index("UNCERTAIN"), KEYS)
+
+        assert query is not None
+        assert "word-" not in query.words
+        assert "word" in query.words
+
+    def test_unrecognized_flag_raises_value_error(self):
+        line = "foo BOGUSFLAG bar"
+        with pytest.raises(ValueError):
+            choose_query(line, line.index("BOGUSFLAG"), KEYS)
 
     def test_no_usable_word_returns_none(self):
         line = "x y UNCERTAIN z w"

@@ -205,15 +205,38 @@ class _Word:
     italic: bool
 
 
+#: Every flag token ``choose_query`` may see, longest first so a prefix
+#: relationship among them (there is none today) would not matter either
+#: way.
+_FLAG_NAMES: tuple[str, ...] = (
+    "UNCERTAIN",
+    "ILLEGIBLE",
+    "ILLIGIBLE",
+    "ILLEGABLE",
+    "GREEK",
+    "HEBREW",
+)
+
+
 def _flag_end(line: str, flag_at: int) -> int:
     """
-    The index just past the flag's own run of uppercase letters.
+    The index just past the flag string that starts at `flag_at`.
+
+    The flag is exactly one of `_FLAG_NAMES`. A following character is
+    never part of it, even when that character is itself an uppercase
+    letter, as in ``UNCERTAINHēr``.
+
+    Raises:
+        ValueError: `line` does not start one of the six flag strings at
+            `flag_at`.
+
     """
-    end = flag_at
-    length = len(line)
-    while end < length and line[end].isalpha() and line[end].isupper():
-        end += 1
-    return end
+    for name in _FLAG_NAMES:
+        end = flag_at + len(name)
+        if line[flag_at:end] == name:
+            return end
+    msg = f"No recognized flag starts at index {flag_at} in {line!r}."
+    raise ValueError(msg)
 
 
 def _words(line: str, flag_at: int, flag_end: int) -> list[_Word]:
@@ -222,11 +245,15 @@ def _words(line: str, flag_at: int, flag_end: int) -> list[_Word]:
 
     A hyphen joins two letter-runs into one word, as in ``ā-bilgan``, but a
     hyphen with no letter on both sides is a boundary, not part of a word.
-    The flag's own characters, from `flag_at` to `flag_end`, are treated as
-    a boundary too, so they are never part of a word, and letters glued
-    to the flag still start a fresh word right after it. Text inside
-    ``<`` and ``>`` is not a word. Italic state is tracked from the start
-    of `line`, toggled by ``<I>`` and ``</I>``.
+    A hyphen immediately before the flag, as in ``word-UNCERTAIN``, is
+    also a boundary: the next character being the first character of the
+    flag does not count as "a letter" for this purpose, so the hyphen is
+    not glued onto the preceding word. The flag's own characters, from
+    `flag_at` to `flag_end`, are treated as a boundary too, so they are
+    never part of a word, and letters glued to the flag still start a
+    fresh word right after it. Text inside ``<`` and ``>`` is not a word.
+    Italic state is tracked from the start of `line`, toggled by ``<I>``
+    and ``</I>``.
     """
     words: list[_Word] = []
     italic = False
@@ -266,7 +293,13 @@ def _words(line: str, flag_at: int, flag_end: int) -> list[_Word]:
             buf.append(ch)
             i += 1
             continue
-        if ch == "-" and buf and i + 1 < length and line[i + 1].isalpha():
+        if (
+            ch == "-"
+            and buf
+            and i + 1 < length
+            and i + 1 != flag_at
+            and line[i + 1].isalpha()
+        ):
             buf.append(ch)
             i += 1
             continue
