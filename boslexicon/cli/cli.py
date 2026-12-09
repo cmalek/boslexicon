@@ -18,6 +18,7 @@ from ..reconcile.resolve import (
     default_state_dir,
     run_resolve,
 )
+from ..reconcile.review import run_review
 from ..settings import Settings
 from .utils import console, print_error, print_info
 
@@ -206,4 +207,36 @@ def resolve(
         sys.exit(1)
 
     if outcome.exited:
+        sys.exit(1)
+
+
+@reconcile.command("review")
+@click.argument("flag", type=click.Choice(FLAGS))
+@click.option(
+    "--data-file",
+    type=click.Path(exists=True, dir_okay=False, path_type=Path),
+    default=str(default_data_file()),
+    show_default=True,
+    help="The dictionary text file a save edits.",
+)
+@click.option(
+    "--state-dir",
+    type=click.Path(file_okay=False, path_type=Path),
+    default=str(default_state_dir()),
+    show_default=True,
+    help="Where ledger.json, run.json, and reconcile.lock live.",
+)
+def review(
+    flag: str,
+    data_file: Path,
+    state_dir: Path,
+) -> None:
+    """
+    Open the one remediation screen over FLAG's manual-fix ledger rows.
+    Does not fetch; does not open the network.
+    """
+    try:
+        run_review(flag, data_file=data_file, state_dir=state_dir)
+    except LockHeld as exc:
+        print_error(str(exc))
         sys.exit(1)
