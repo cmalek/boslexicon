@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Reconcile flags plan</title>
+<style>
+  body { font: 18px/1.45 Palatino, "Iowan Old Style", Georgia, serif; max-width: 42rem; margin: 2rem auto; padding: 0 1rem; color: #1c1915; background: #f7f3ea; }
+  h1 { font-size: 1.8rem; line-height: 1.2; margin-bottom: 0.3rem; }
+  h2 { font-size: 1.25rem; margin-top: 2rem; border-top: 1px solid #c8bfae; padding-top: 1rem; }
+  h3 { font-size: 1.05rem; margin-bottom: 0.3rem; }
+  p, li { margin: 0.4rem 0; }
+  .meta { color: #5c5346; }
+  code { font-family: "IBM Plex Mono", ui-monospace, monospace; font-size: 0.86em; }
+  table { border-collapse: collapse; width: 100%; margin: 1rem 0; font-size: 0.92rem; }
+  th, td { text-align: left; vertical-align: top; padding: 0.35rem 0.5rem; border-bottom: 1px solid #d9d0c1; }
+  .stop { background: #efe2c4; padding: 0.8rem 1rem; }
+  ol.steps { padding-left: 1.2rem; }
+  ol.steps li { margin: 0.25rem 0; }
+</style>
+</head>
+<body>
+<h1>Reconcile flags</h1>
+<p class="meta">Implementation plan, 8 December 2026. Spec: ADR 0002. Nothing in this plan has been run.</p>
+<p>Add <code>boslexicon reconcile resolve FLAG</code> and <code>boslexicon reconcile review FLAG</code>. A flag in <code>data/oe_bt.txt</code> is filled only when the bosworthtoller.com copies agree. Every other case waits in <code>reconcile/ledger.json</code>.</p>
+
+<h2>Shape</h2>
+<p>One Click group. Pure functions choose the query and decide whether a gap may be written. The spike runs before any HTTP client is written. The command then searches once per flag, fetches each matching entry page by its own URL, and caches that page. <code>resolve</code> and <code>review</code> share a pid lock. Auto-update has no off switch.</p>
+<p>Textual is added only for the review screen. Rich logs the main run. There is no database.</p>
+
+<div class="stop">
+<p><strong>Stop.</strong> If the spike’s entry page is missing an Entry preview, an examples body, or a search snippet, write <code>STOP</code> and do not build the fetcher or <code>resolve</code>. The search-results page is not one of those copies. Settings, the query, the ledger, the lock, and the file edits do not wait on the spike and do not fetch.</p>
+</div>
+
+<h2>Tasks</h2>
+
+<h3>1. Spike the advanced search</h3>
+<ol class="steps">
+<li>Read the cached form at <code>/tmp/bt-unc-resolve/advanced-search.html</code>. Do not fetch it again.</li>
+<li>If the submit URL is not in that file, fetch one <code>/_nuxt/*.js</code> file. Wait 6 seconds. Apex host, the research user agent, no <code>-L</code>.</li>
+<li>One search: <code>mínum</code> and <code>fæder</code>, two Examples rows joined by and.</li>
+<li>Open one result whose text contains both words. Save that entry page.</li>
+<li>Write <code>docs/superpowers/spikes/2026-12-08-advanced-search.md</code> with the method, URL, parameter names, how a hit is recognized, the entry URL, and whether that entry page has an Entry preview, an examples body, and a search snippet. Stop if any of the three is missing.</li>
+</ol>
+
+<h3>2. Settings</h3>
+<p>User agent <code>Mozilla/5.0 (wyrdcraeft research; polite crawl)</code>, wait 6 seconds, cache <code>/tmp/bt-unc-resolve</code>. Overridable on the <code>reconcile</code> group.</p>
+
+<h3>3. Choose the query</h3>
+<p>Opening token, before the first <code>@</code>. It is lowercase. <code>ā-bilgan</code> matches <code>abilgan</code> after macrons and hyphens are removed and the candidate is lowercased. <code>Helende</code> matches <code>helan</code>. <code>werod</code> does not match <code>werian</code>. The search keeps the surface capitals and sends acutes. <code>ð</code> and <code>þ</code> stay. Candidates are letter-runs inside 60 characters on either side of the flag. The flag's own characters are excluded, so <code>deorc</code> in <code>UNCERTAINdeorc</code> still counts. <code>ǣc</code> and <code>āc</code> are two characters. The same spelling is not sent twice. <code>resolve</code> passes every opening token in the file as the key list. The nearest <code>:--</code> with no <code>&lt;B&gt;</code> before the flag selects Examples. Otherwise Fulltext.</p>
+
+<h3>4. Ledger and run</h3>
+<p><code>reconcile/ledger.json</code> holds failures for every flag. <code>reconcile/run.json</code> holds one run and the flag it belongs to. Resume continues a <code>running</code> snapshot only when the flag matches. A different flag's unfinished run is left untouched. A <code>finished</code> run is not reopened: the next <code>resolve</code> snapshots the file as it is and does not fetch ledger rows that are still present.</p>
+
+<h3>5. Pid lock</h3>
+<p><code>reconcile/reconcile.lock</code> holds the pid. A dead pid is removed. The lock is removed on exit. <code>resolve</code> and <code>review</code> both take it.</p>
+
+<h3>6. Edits</h3>
+<p>The left anchor and the right anchor are the nearest letter-words that do not overlap the flag. Punctuation is not an anchor. The three copies are the Entry preview, the examples body, and the search snippet on each entry page. Each anchor must occur once in a copy. A repeated anchor, such as <code>M</code> appearing twice, is a failure, and the first match is not used. An acute does not match a macron. <code>Ispeniun UNCERTAIN (Hispania</code> becomes <code>Ispeniun (Hispania</code> when every copy’s slice is <code> (</code>. A line with two or more flags is searched and then left for review.</p>
+
+<h3>7. Fetch entry pages</h3>
+<p>Only if the spike did not say <code>STOP</code>. Parser tests use the saved HTML and must not open the network. Cache key is the entry URL. A plain <code>?q=</code> file is not a hit. Wait after every request.</p>
+
+<h3>8. <code>reconcile resolve</code></h3>
+<p>The flag argument is one of <code>UNCERTAIN</code>, <code>ILLEGIBLE</code>, <code>ILLIGIBLE</code>, <code>ILLEGABLE</code>, <code>GREEK</code>, or <code>HEBREW</code>. Rich log: started, then attempted, successful, and failed after each instance. Write only when every matching entry page loaded and every region on those pages has the same slice, including spaces. No page, or a failed fetch among the pages, is a ledger row. A success is stored in <code>run.json</code>. Resume does not fetch it again.</p>
+
+<h3>9. <code>reconcile review</code></h3>
+<p>One Textual screen: opening token, current line number, flag, remaining, completed, skipped, reason, site passage, and the raw line. Skip leaves the row and drops it from remaining until the next session. No fetch.</p>
+
+<h3>10. Gitignore</h3>
+<p>Ignore the ledger, the run record, and the lock. Commit the spike note.</p>
+
+<h3>11. Document the commands</h3>
+<p><code>doc/source/overview/</code> already describes <code>version</code>, <code>settings</code>, and the reconcile command from the ADR, and says reconcile is not installed yet. When the command exists, remove that sentence and add the three Bosworth-Toller settings to the configuration page.</p>
+
+<h2>ADR coverage</h2>
+<table>
+<tr><th>Rule</th><th>Task</th></tr>
+<tr><td>Both commands on <code>reconcile</code></td><td>8, 9</td></tr>
+<tr><td>Flag argument</td><td>8</td></tr>
+<tr><td>User agent, wait, cache</td><td>2, 8</td></tr>
+<tr><td>Gap write, three copies, line count</td><td>6, 8</td></tr>
+<tr><td>One search, then entry URLs</td><td>1, 7</td></tr>
+<tr><td>Words, endings, opening token, acutes</td><td>3</td></tr>
+<tr><td>Examples or fulltext</td><td>3</td></tr>
+<tr><td>Spike, then auto-update stays on</td><td>1, 8</td></tr>
+<tr><td>Run status, glued flags, four numbers</td><td>4, 8</td></tr>
+<tr><td>Review counts and the same-flag refusal</td><td>9</td></tr>
+<tr><td>User guide</td><td>11</td></tr>
+<tr><td>Pid lock</td><td>5, 8, 9</td></tr>
+<tr><td>Ledger in the repo</td><td>4</td></tr>
+</table>
+
+<p class="meta">Full steps and tests: <code>docs/superpowers/plans/2026-12-08-reconcile-flags.md</code></p>
+</body>
+</html>
