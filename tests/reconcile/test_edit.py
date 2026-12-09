@@ -154,6 +154,22 @@ class TestReplaceGapRegionDisagreement:
         assert edit.reason == "anchor"
         assert edit.text == text
 
+    def test_substring_inside_a_longer_word_is_not_an_occurrence(self):
+        # "is" is the left anchor. One region only has those letters as
+        # part of "mistlice", never as its own word, so it must not
+        # satisfy the anchor even though the other regions agree.
+        text = "is UNCERTAIN word"
+        good_region = "is  word"
+        bad_region_substring_only = "mistlice  word"
+
+        edit = replace_gap(
+            text, FLAG, [good_region, bad_region_substring_only, good_region]
+        )
+
+        assert edit.ok is False
+        assert edit.reason == "anchor"
+        assert edit.text == text
+
     def test_empty_regions_is_not_agreement(self):
         text = "M UNCERTAINdeorc earfoðe"
 

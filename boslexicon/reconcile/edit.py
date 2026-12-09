@@ -141,18 +141,23 @@ def _region_slice(stripped: str, left_word: str, right_word: str) -> str | None:
     before the right occurrence starts.
 
     `stripped` is tag-stripped text, so no occurrence here is inside a
-    tag. Each word's single occurrence is confirmed by `str.count`
-    before `str.find` is trusted; an earlier, coincidental match is not
-    used when a word is not unique.
+    tag. An anchor word is matched the same way the file finds words: a
+    maximal run of letters (`_words`, built on `str.isalpha()`). A word
+    occurs once only when exactly one of those letter-runs equals the
+    anchor string; a letter inside a longer word, as `is` inside
+    `mistlice`, is not an occurrence of `is`, so a substring search is
+    never used here.
     """
-    if stripped.count(left_word) != 1 or stripped.count(right_word) != 1:
+    words = _words(stripped)
+    left_matches = [w for w in words if w.text == left_word]
+    right_matches = [w for w in words if w.text == right_word]
+    if len(left_matches) != 1 or len(right_matches) != 1:
         return None
-    left_at = stripped.find(left_word)
-    right_at = stripped.find(right_word)
-    left_end = left_at + len(left_word)
-    if left_end > right_at:
+    left = left_matches[0]
+    right = right_matches[0]
+    if left.end > right.start:
         return None
-    return stripped[left_end:right_at]
+    return stripped[left.end : right.start]
 
 
 def replace_gap(text: str, flag: str, regions: Sequence[str]) -> Edit:
