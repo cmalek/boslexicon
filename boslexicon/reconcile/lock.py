@@ -16,6 +16,9 @@ from pathlib import Path
 #: Basename of the lock file inside the reconcile directory.
 LOCK_FILENAME = "reconcile.lock"
 
+#: Maximum exclusive-create attempts before giving up on a contended lock file.
+_MAX_ACQUIRE_ATTEMPTS = 10
+
 
 class LockHeld(Exception):
     """Another live process already holds the reconcile lock."""
@@ -48,6 +51,40 @@ def _read_pid(path: Path) -> int | None:
         return None
 
 
+def _live_holder_pid(pid: int | None, pid_alive: Callable[[int], bool]) -> int | None:
+    if pid is None or pid <= 0:
+        return None
+    if pid_alive(pid):
+        return pid
+    return None
+
+
+def _create_lock_exclusive(path: Path, pid: int) -> None:
+    fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o644)
+    try:
+        os.write(fd, str(pid).encode("utf-8"))
+    finally:
+        os.close(fd)
+
+
+def _claim_lock(path: Path, pid_alive: Callable[[int], bool], my_pid: int) -> None:
+    for _ in range(_MAX_ACQUIRE_ATTEMPTS):
+        try:
+            _create_lock_exclusive(path, my_pid)
+            return
+        except FileExistsError:
+            existing = _read_pid(path)
+            holder = _live_holder_pid(existing, pid_alive)
+            if holder is not None:
+                raise LockHeld(holder) from None
+            path.unlink(missing_ok=True)
+    msg = (
+        f"could not acquire reconcile lock at {path} "
+        f"after {_MAX_ACQUIRE_ATTEMPTS} attempts"
+    )
+    raise RuntimeError(msg)
+
+
 def _release_if_ours(directory: Path, pid: int) -> None:
     path = _lock_path(directory)
     if not path.exists():
@@ -64,22 +101,17 @@ def acquire(
     """
     Hold the reconcile lock for the duration of the ``with`` block.
 
-    If a lock file exists and names a pid for which ``pid_alive`` is true,
-    the lock is left in place and :exc:`LockHeld` is raised. A stale lock (dead
-    pid) or a file that does not contain an integer is removed before
-    acquiring.
+    The lock file is created with an exclusive create so two callers cannot
+    both replace an existing lock. If a lock file exists and names a pid
+    greater than zero for which ``pid_alive`` is true, the lock is left in
+    place and :exc:`LockHeld` is raised. A stale lock, pid ``0`` or below,
+    or a file that does not contain an integer is removed and acquisition is
+    retried, up to :data:`_MAX_ACQUIRE_ATTEMPTS` times.
     """
     directory.mkdir(parents=True, exist_ok=True)
     path = _lock_path(directory)
-
-    if path.exists():
-        existing = _read_pid(path)
-        if existing is not None and pid_alive(existing):
-            raise LockHeld(existing)
-        path.unlink(missing_ok=True)
-
     my_pid = os.getpid()
-    path.write_text(str(my_pid), encoding="utf-8")
+    _claim_lock(path, pid_alive, my_pid)
     try:
         yield
     finally:
