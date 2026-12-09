@@ -60,6 +60,18 @@ class Settings(BaseSettings):
     )
     log_file: str | None = Field(default=None, description="Log file path")
 
+    bosworth_toller_user_agent: str = Field(
+        default="Mozilla/5.0 (wyrdcraeft research; polite crawl)",
+        description="User agent for bosworthtoller.com",
+    )
+    bosworth_toller_wait_seconds: int = Field(
+        default=6, description="Seconds to wait between bosworthtoller.com requests"
+    )
+    bosworth_toller_cache_dir: str = Field(
+        default="/tmp/bt-unc-resolve",
+        description="Directory for cached bosworthtoller.com entry pages",
+    )
+
     @classmethod
     def settings_customise_sources(
         cls,

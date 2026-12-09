@@ -33,6 +33,14 @@ class TestConfiguration:
             assert settings.log_level == "INFO"
             assert settings.log_file is None
 
+    def test_reconcile_setting_defaults(self):
+        settings = Settings()
+        assert settings.bosworth_toller_user_agent == (
+            "Mozilla/5.0 (wyrdcraeft research; polite crawl)"
+        )
+        assert settings.bosworth_toller_wait_seconds == 6
+        assert settings.bosworth_toller_cache_dir == "/tmp/bt-unc-resolve"
+
     def test_validate_settings_success(self):
         """Test successful settings validation."""
         settings = Settings()
