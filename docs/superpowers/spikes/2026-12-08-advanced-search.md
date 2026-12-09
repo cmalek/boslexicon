@@ -128,13 +128,18 @@ works for this but `search` is the simplest single string to substring-match.)
 `mínum` (`"...ne mínum æftergengum ne noceas..."`) and `fæder`
 (`"...bebyrgedum fæder one who is born..."`).
 
-The numeric URL this result actually links to was found inside its own `body` XML
-(a "see also" list of related compounds, which links back to itself as the first
-entry): `<a href="\/000465" data-id="000465" role="vue-link">æfter-genga</a>` — the
-6-digit, zero-padded id. (The entry page itself also exposes an *unpadded* form,
-`/464`, on its prev/next navigation links — only the padded form from the
-search-result's own `href` was used here, per the task's instruction to prefer the
-link the result actually uses.)
+**URL rule for a later task:** the search record's numeric `id` field (`465`),
+zero-padded to 6 digits, is the entry path — `/000465`. That is the URL this spike
+fetched. The `id` field itself is the source of that number; `child_entries` is not.
+
+The same `/000465` path also turns up as an `href` elsewhere in this search
+record, but **not inside `data[0].body`** — `data[0].body` (the raw per-sense XML
+for `æfter-genga` itself) does not contain that href at all. It is inside
+`data[0].child_entries[0].see` (the `see` field of the linked suffix entry
+`-genga`, id `49045`), in a "Similar entries" list: `<a href="/000465"
+data-id="000465" role="vue-link">æfter-genga</a>`. (The entry page itself also
+exposes an *unpadded* form, `/464`, on its prev/next navigation links — only the
+`id`-derived, zero-padded form was used to fetch the entry here.)
 
 ```
 GET https://bosworthtoller.com/000465
@@ -152,9 +157,16 @@ three independently contain both `mínum` and `fæder`:
 1. **Entry preview** — the raw per-sense body XML embedded in the page's own
    `window.__NUXT__` SSR-state `<script>`, under the `body:"..."` key (this is the
    pre-render JSON copy Nuxt hydrates from; it is textually distinct from, and
-   located much earlier/later in the file than, the rendered DOM in region 2).
-   Marker: the key `body:"` inside the `window.__NUXT__=(function(...){return
-   {layout:"dictionary",data:[{content:{id:...` script block. Example (truncated):
+   located much earlier in the file than, the rendered DOM in region 2). The literal
+   string `body:"` occurs **twice** in that `<script>` block on this saved page,
+   because a related entry is embedded later in the same payload (the `-genga`
+   suffix entry's own `body`, which renders to an empty `<section
+   class="btd--entry-sense" data-num="I."/>`). The entry's own preview is the
+   **first** `body:"`, reached via `data[0].content.body` — the `content` object
+   whose `orthographic` is `"æfter-genga"` — not the later `body:"` that belongs to
+   the embedded `-genga` headword. Marker: the key `body:"` inside
+   `window.__NUXT__=(function(...){return {layout:"dictionary",data:[{content:{id:...`,
+   **first occurrence only**. Example (truncated):
    `body:"\u003C?xml version=\"1.0\"?\u003E...\u003Csection class=\"btd--entr...`.
    No literal text "Entry preview" appears anywhere on the saved page; this label is
    carried over from prior-session terminology (see memory topic
