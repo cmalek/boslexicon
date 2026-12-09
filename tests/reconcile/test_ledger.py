@@ -1,0 +1,437 @@
+"""
+Tests for :mod:`boslexicon.reconcile.ledger`.
+
+These exercise the run-lifecycle rules in
+``doc/source/adr/0002-resolve-flags-by-a-main-run-and-a-manual-fix-ledger.rst``
+sections 4 and 5, and the matching step of
+``docs/superpowers/plans/2026-12-08-reconcile-flags.md`` (Task 4). Every
+test uses ``tmp_path``; none of them write a real ``reconcile/ledger.json``
+into the repository.
+"""
+from __future__ import annotations
+
+import json
+
+import pytest
+
+from boslexicon.reconcile.ledger import (
+    Counts,
+    Failure,
+    Instance,
+    OpenRun,
+    Run,
+    append_failure,
+    counts,
+    open_run,
+    record_success,
+)
+
+FLAG = "UNCERTAIN"
+OTHER_FLAG = "ILLEGIBLE"
+
+LINE_A = "the first UNCERTAIN line"
+LINE_B = "the second UNCERTAIN line"
+LINE_C = "the third UNCERTAIN line"
+
+OFFSET_A = LINE_A.index(FLAG)
+OFFSET_B = LINE_B.index(FLAG)
+OFFSET_C = LINE_C.index(FLAG)
+
+INSTANCE_A = Instance(LINE_A, OFFSET_A)
+INSTANCE_B = Instance(LINE_B, OFFSET_B)
+INSTANCE_C = Instance(LINE_C, OFFSET_C)
+
+
+def _failure(
+    instance: Instance,
+    flag: str = FLAG,
+    reason: str = "anchor",
+    query_words: tuple[str, ...] = (),
+    field: str | None = None,
+    passage: str | None = None,
+) -> Failure:
+    return Failure(
+        raw_line=instance.raw_line,
+        offset=instance.offset,
+        flag=flag,
+        reason=reason,
+        query_words=query_words,
+        field=field,
+        passage=passage,
+    )
+
+
+def _read_json(path) -> object:
+    with path.open("r", encoding="utf-8") as handle:
+        return json.load(handle)
+
+
+class TestAppendFailure:
+    """``append_failure`` adds one row and saves atomically."""
+
+    def test_append_adds_one_row(self, tmp_path):
+        append_failure(tmp_path, _failure(INSTANCE_A, reason="anchor"))
+
+        rows = _read_json(tmp_path / "ledger.json")
+        assert len(rows) == 1
+        assert rows[0]["raw_line"] == LINE_A
+        assert rows[0]["offset"] == OFFSET_A
+        assert rows[0]["flag"] == FLAG
+        assert rows[0]["reason"] == "anchor"
+        assert rows[0]["query_words"] == []
+        assert rows[0]["field"] is None
+        assert rows[0]["passage"] is None
+
+    def test_append_twice_keeps_both_rows(self, tmp_path):
+        append_failure(tmp_path, _failure(INSTANCE_A))
+        append_failure(
+            tmp_path,
+            _failure(
+                INSTANCE_B,
+                reason="disagree",
+                query_words=("ac", "aec"),
+                field="examples",
+                passage="(",
+            ),
+        )
+
+        rows = _read_json(tmp_path / "ledger.json")
+        assert len(rows) == 2
+        assert rows[1]["reason"] == "disagree"
+        assert rows[1]["query_words"] == ["ac", "aec"]
+        assert rows[1]["field"] == "examples"
+        assert rows[1]["passage"] == "("
+
+
+class TestAtomicReplace:
+    """
+    Both files are replaced by writing a temporary file in the same
+    directory and renaming it, so a reader never sees a half-written
+    file.
+    """
+
+    def test_no_tmp_file_remains_after_append(self, tmp_path):
+        append_failure(tmp_path, _failure(INSTANCE_A))
+
+        leftovers = list(tmp_path.glob("*.tmp"))
+        assert leftovers == []
+
+    def test_ledger_is_one_complete_document_after_append(self, tmp_path):
+        append_failure(tmp_path, _failure(INSTANCE_A))
+        append_failure(tmp_path, _failure(INSTANCE_B))
+
+        # json.load raises on a truncated or otherwise malformed file, so
+        # a successful parse here is itself proof the file is complete.
+        rows = _read_json(tmp_path / "ledger.json")
+        assert isinstance(rows, list)
+        assert len(rows) == 2
+
+    def test_run_json_is_one_complete_document_after_open(self, tmp_path):
+        open_run(tmp_path, FLAG, [INSTANCE_A, INSTANCE_B])
+
+        record = _read_json(tmp_path / "run.json")
+        assert record["flag"] == FLAG
+        assert record["status"] == "running"
+        leftovers = list(tmp_path.glob("*.tmp"))
+        assert leftovers == []
+
+
+class TestOpenRunFreshStart:
+    """A missing or ``finished`` record starts a new ``running`` snapshot."""
+
+    def test_missing_record_starts_running_snapshot_of_all_instances(
+        self, tmp_path
+    ):
+        result = open_run(tmp_path, FLAG, [INSTANCE_A, INSTANCE_B])
+
+        assert result == OpenRun(
+            must_exit=False, to_fetch=(INSTANCE_A, INSTANCE_B)
+        )
+        record = _read_json(tmp_path / "run.json")
+        assert record["flag"] == FLAG
+        assert record["status"] == "running"
+        assert record["start"] == [list(INSTANCE_A), list(INSTANCE_B)]
+        assert record["successes"] == []
+        assert record["repairs"] == []
+
+    def test_finished_record_starts_a_new_snapshot(self, tmp_path):
+        # Run to completion: one success, one failure, so the run
+        # finishes on its own.
+        open_run(tmp_path, FLAG, [INSTANCE_A, INSTANCE_B])
+        record_success(tmp_path, LINE_A, OFFSET_A)
+        append_failure(tmp_path, _failure(INSTANCE_B, reason="anchor"))
+
+        record = _read_json(tmp_path / "run.json")
+        assert record["status"] == "finished"
+
+        # A later start, even with the same flag, snapshots fresh.
+        result = open_run(tmp_path, FLAG, [INSTANCE_C])
+
+        assert result == OpenRun(must_exit=False, to_fetch=(INSTANCE_C,))
+        record = _read_json(tmp_path / "run.json")
+        assert record["status"] == "running"
+        assert record["start"] == [list(INSTANCE_C)]
+        assert record["successes"] == []
+        assert record["repairs"] == []
+
+    def test_does_not_fetch_this_flags_ledger_rows_still_present(
+        self, tmp_path
+    ):
+        # A failure recorded with no run in progress at all (as if left
+        # over from a run that later finished and was never resumed).
+        append_failure(tmp_path, _failure(INSTANCE_C, reason="anchor"))
+
+        result = open_run(tmp_path, FLAG, [INSTANCE_C])
+
+        assert result.to_fetch == ()
+        rows = _read_json(tmp_path / "ledger.json")
+        assert len(rows) == 1
+        assert rows[0]["raw_line"] == LINE_C
+
+    def test_fresh_start_drops_this_flags_row_whose_line_is_gone(
+        self, tmp_path
+    ):
+        append_failure(tmp_path, _failure(INSTANCE_C, reason="anchor"))
+
+        # INSTANCE_C's raw line is not among the current instances.
+        result = open_run(tmp_path, FLAG, [INSTANCE_A])
+
+        assert result == OpenRun(must_exit=False, to_fetch=(INSTANCE_A,))
+        rows = _read_json(tmp_path / "ledger.json")
+        assert rows == []
+        record = _read_json(tmp_path / "run.json")
+        assert record["repairs"] == []
+
+    def test_fresh_start_leaves_other_flags_ledger_rows_untouched(
+        self, tmp_path
+    ):
+        append_failure(tmp_path, _failure(INSTANCE_A, flag=OTHER_FLAG))
+
+        open_run(tmp_path, FLAG, [INSTANCE_B])
+
+        rows = _read_json(tmp_path / "ledger.json")
+        assert len(rows) == 1
+        assert rows[0]["flag"] == OTHER_FLAG
+        assert rows[0]["raw_line"] == LINE_A
+
+
+class TestOpenRunResume:
+    """Resuming a ``running`` snapshot for the same flag."""
+
+    def test_resume_skips_a_recorded_failure(self, tmp_path):
+        open_run(tmp_path, FLAG, [INSTANCE_A, INSTANCE_B])
+        append_failure(tmp_path, _failure(INSTANCE_B, reason="anchor"))
+
+        result = open_run(tmp_path, FLAG, [INSTANCE_A, INSTANCE_B])
+
+        assert result == OpenRun(must_exit=False, to_fetch=(INSTANCE_A,))
+
+    def test_resume_skips_a_recorded_success_not_in_the_ledger(
+        self, tmp_path
+    ):
+        open_run(tmp_path, FLAG, [INSTANCE_A, INSTANCE_B])
+        record_success(tmp_path, LINE_A, OFFSET_A)
+
+        # The success is never a ledger row.
+        assert _read_json(tmp_path / "ledger.json") == []
+
+        result = open_run(tmp_path, FLAG, [INSTANCE_A, INSTANCE_B])
+
+        assert result == OpenRun(must_exit=False, to_fetch=(INSTANCE_B,))
+
+    def test_resume_drops_a_missing_raw_line_and_records_a_repair(
+        self, tmp_path
+    ):
+        open_run(tmp_path, FLAG, [INSTANCE_A, INSTANCE_B])
+        append_failure(tmp_path, _failure(INSTANCE_B, reason="anchor"))
+
+        # The file has changed out from under the run: INSTANCE_B's raw
+        # line is gone. INSTANCE_A was never attempted, so it is still
+        # to be fetched; the run is not finished yet.
+        result = open_run(tmp_path, FLAG, [INSTANCE_A])
+
+        assert result == OpenRun(must_exit=False, to_fetch=(INSTANCE_A,))
+        rows = _read_json(tmp_path / "ledger.json")
+        assert rows == []
+        record = _read_json(tmp_path / "run.json")
+        assert record["repairs"] == [list(INSTANCE_B)]
+        assert record["status"] == "running"
+
+    def test_resumed_run_finishes_once_every_start_instance_is_accounted_for(
+        self, tmp_path
+    ):
+        open_run(tmp_path, FLAG, [INSTANCE_A, INSTANCE_B])
+        record_success(tmp_path, LINE_A, OFFSET_A)
+        append_failure(tmp_path, _failure(INSTANCE_B, reason="anchor"))
+
+        record = _read_json(tmp_path / "run.json")
+        assert record["status"] == "finished"
+
+    def test_repair_is_not_a_success(self, tmp_path):
+        open_run(tmp_path, FLAG, [INSTANCE_A, INSTANCE_B])
+        append_failure(tmp_path, _failure(INSTANCE_B, reason="anchor"))
+        open_run(tmp_path, FLAG, [INSTANCE_A])
+
+        record = _read_json(tmp_path / "run.json")
+        assert record["repairs"] == [list(INSTANCE_B)]
+        assert list(INSTANCE_B) not in record["successes"]
+
+
+class TestOpenRunOtherFlagRunning:
+    """A ``running`` snapshot for a different flag is left untouched."""
+
+    def test_different_flag_must_exit_without_changing_anything(
+        self, tmp_path
+    ):
+        open_run(tmp_path, FLAG, [INSTANCE_A, INSTANCE_B])
+        run_before = (tmp_path / "run.json").read_bytes()
+        ledger_before = (tmp_path / "ledger.json").read_bytes()
+
+        result = open_run(tmp_path, OTHER_FLAG, [INSTANCE_C])
+
+        assert result == OpenRun(must_exit=True, to_fetch=())
+        assert (tmp_path / "run.json").read_bytes() == run_before
+        assert (tmp_path / "ledger.json").read_bytes() == ledger_before
+        assert list(tmp_path.glob("*.tmp")) == []
+
+
+class TestRecordSuccess:
+    """``record_success`` adds to the running snapshot's successes."""
+
+    def test_raises_without_a_running_snapshot(self, tmp_path):
+        with pytest.raises(RuntimeError):
+            record_success(tmp_path, LINE_A, OFFSET_A)
+
+    def test_success_is_added_to_the_running_snapshot(self, tmp_path):
+        open_run(tmp_path, FLAG, [INSTANCE_A, INSTANCE_B])
+
+        record_success(tmp_path, LINE_A, OFFSET_A)
+
+        record = _read_json(tmp_path / "run.json")
+        assert record["successes"] == [list(INSTANCE_A)]
+        assert record["status"] == "running"
+
+    def test_run_finishes_once_every_start_instance_is_a_success(
+        self, tmp_path
+    ):
+        open_run(tmp_path, FLAG, [INSTANCE_A, INSTANCE_B])
+
+        record_success(tmp_path, LINE_A, OFFSET_A)
+        record_success(tmp_path, LINE_B, OFFSET_B)
+
+        record = _read_json(tmp_path / "run.json")
+        assert record["status"] == "finished"
+
+
+class TestStartedCountsGluedFlag:
+    """
+    Started is every occurrence of the flag string, including a flag
+    glued to a neighboring letter, as in ``UNCERTAINdeorc``.
+    """
+
+    def test_glued_flag_in_m_uncertaindeorc_counts_as_one_instance(
+        self, tmp_path
+    ):
+        line = "M UNCERTAINdeorc"
+        offset = line.index("UNCERTAIN")
+        glued_instance = Instance(line, offset)
+
+        open_run(tmp_path, FLAG, [glued_instance])
+
+        result = counts(tmp_path, FLAG)
+        assert result.started == 1
+
+    def test_glued_flag_is_also_the_start_raw_line_in_run_json(
+        self, tmp_path
+    ):
+        line = "M UNCERTAINdeorc"
+        offset = line.index("UNCERTAIN")
+
+        open_run(tmp_path, FLAG, [Instance(line, offset)])
+
+        record = _read_json(tmp_path / "run.json")
+        assert record["start"] == [[line, offset]]
+
+
+class TestCounts:
+    """``counts`` reports started, successful, failed, repairs, attempted."""
+
+    def test_no_run_record_is_all_zero(self, tmp_path):
+        result = counts(tmp_path, FLAG)
+        assert result == Counts(
+            started=0, successful=0, failed=0, repairs=0, attempted=0
+        )
+
+    def test_run_record_for_a_different_flag_is_all_zero(self, tmp_path):
+        open_run(tmp_path, FLAG, [INSTANCE_A])
+
+        result = counts(tmp_path, OTHER_FLAG)
+
+        assert result == Counts(
+            started=0, successful=0, failed=0, repairs=0, attempted=0
+        )
+
+    def test_attempted_is_successful_plus_failed_plus_repairs(
+        self, tmp_path
+    ):
+        open_run(
+            tmp_path, FLAG, [INSTANCE_A, INSTANCE_B, INSTANCE_C]
+        )
+        record_success(tmp_path, LINE_A, OFFSET_A)
+        append_failure(tmp_path, _failure(INSTANCE_B, reason="anchor"))
+
+        result = counts(tmp_path, FLAG)
+
+        assert result == Counts(
+            started=3, successful=1, failed=1, repairs=0, attempted=2
+        )
+
+    def test_failed_only_counts_this_flags_rows_still_in_the_snapshot(
+        self, tmp_path
+    ):
+        open_run(tmp_path, FLAG, [INSTANCE_A])
+        append_failure(tmp_path, _failure(INSTANCE_A, flag=OTHER_FLAG))
+
+        result = counts(tmp_path, FLAG)
+
+        assert result.failed == 0
+
+    def test_repairs_are_counted_but_are_not_successes(self, tmp_path):
+        open_run(tmp_path, FLAG, [INSTANCE_A, INSTANCE_B])
+        append_failure(tmp_path, _failure(INSTANCE_B, reason="anchor"))
+        open_run(tmp_path, FLAG, [INSTANCE_A])
+
+        result = counts(tmp_path, FLAG)
+
+        assert result.repairs == 1
+        assert result.successful == 0
+        assert result.started == 2
+        assert result.attempted == 1
+
+
+class TestDataclasses:
+    """The small, named shapes hold the fields the ADR requires."""
+
+    def test_failure_holds_all_required_fields(self):
+        failure = Failure(
+            raw_line=LINE_A,
+            offset=OFFSET_A,
+            flag=FLAG,
+            reason="anchor",
+            query_words=("ac",),
+            field="examples",
+            passage=None,
+        )
+        assert failure.instance == INSTANCE_A
+
+    def test_run_holds_flag_status_and_three_instance_lists(self):
+        run = Run(
+            flag=FLAG,
+            status="running",
+            start=(INSTANCE_A,),
+            successes=(),
+            repairs=(),
+        )
+        assert run.flag == FLAG
+        assert run.status == "running"
+        assert run.start == (INSTANCE_A,)
