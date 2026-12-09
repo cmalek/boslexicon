@@ -297,6 +297,25 @@ def _resume(directory: Path, run: Run, instances: Sequence[Instance]) -> OpenRun
         if instance in start_set and instance not in repairs:
             repairs.append(instance)
 
+    # A start instance that is neither a recorded success nor a
+    # recorded repair, and whose raw line is also gone, gets the same
+    # treatment as a dropped ledger row: a repair. This is what closes
+    # the crash window between a write landing on disk and the
+    # matching `record_success` call -- that instance never became a
+    # ledger row either, so the loop above would otherwise never see
+    # it, and it would stay in `to_fetch` forever, keeping this run
+    # `running` and blocking every other flag.
+    successes_set = set(run.successes)
+    repairs_set = set(repairs)
+    for instance in run.start:
+        if (
+            instance.raw_line not in present_raw_lines
+            and instance not in successes_set
+            and instance not in repairs_set
+        ):
+            repairs.append(instance)
+            repairs_set.add(instance)
+
     updated = _maybe_finish(replace(run, repairs=tuple(repairs)), kept_ledger)
 
     # Save the run first. If a crash happens between these two writes,

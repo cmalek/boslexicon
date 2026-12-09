@@ -257,6 +257,53 @@ class TestOpenRunResume:
         assert record["repairs"] == [list(INSTANCE_B)]
         assert record["status"] == "running"
 
+    def test_resume_repairs_an_unjudged_instance_whose_raw_line_vanished(
+        self, tmp_path
+    ):
+        # Neither instance has been judged yet: no success, no ledger
+        # row for either one. INSTANCE_B's raw line is gone anyway --
+        # the crash window between a successful write landing on disk
+        # and the matching `record_success` call leaves exactly this
+        # shape, with no ledger row to catch it.
+        open_run(tmp_path, FLAG, [INSTANCE_A, INSTANCE_B])
+
+        result = open_run(tmp_path, FLAG, [INSTANCE_A])
+
+        assert result == OpenRun(must_exit=False, to_fetch=(INSTANCE_A,))
+        record = _read_json(tmp_path / "run.json")
+        assert record["repairs"] == [list(INSTANCE_B)]
+        assert list(INSTANCE_B) not in record["successes"]
+        # INSTANCE_A is still unjudged, so the run is not finished yet.
+        assert record["status"] == "running"
+
+    def test_resume_with_no_current_instances_repairs_the_sole_start_instance(
+        self, tmp_path
+    ):
+        open_run(tmp_path, FLAG, [INSTANCE_A])
+
+        result = open_run(tmp_path, FLAG, [])
+
+        assert result == OpenRun(must_exit=False, to_fetch=())
+        record = _read_json(tmp_path / "run.json")
+        assert record["repairs"] == [list(INSTANCE_A)]
+        assert record["successes"] == []
+        assert record["status"] == "finished"
+
+    def test_resume_does_not_repair_a_success_whose_raw_line_is_absent(
+        self, tmp_path
+    ):
+        open_run(tmp_path, FLAG, [INSTANCE_A, INSTANCE_B])
+        record_success(tmp_path, LINE_A, OFFSET_A)
+
+        # INSTANCE_A's raw line is gone from the file too, exactly as
+        # a real write would leave it. INSTANCE_B is still unjudged.
+        result = open_run(tmp_path, FLAG, [INSTANCE_B])
+
+        assert result == OpenRun(must_exit=False, to_fetch=(INSTANCE_B,))
+        record = _read_json(tmp_path / "run.json")
+        assert record["successes"] == [list(INSTANCE_A)]
+        assert list(INSTANCE_A) not in record["repairs"]
+
     def test_resumed_run_finishes_once_every_start_instance_is_accounted_for(
         self, tmp_path
     ):
