@@ -1,96 +1,42 @@
 Quickstart Guide
 ================
 
-This guide will get you up and running with ``boslexicon`` quickly, showing both
-the Python client and command-line interface.
-
 Prerequisites
 -------------
 
-- Python 3.10 or higher
-- Follow the :doc:`/overview/installation` instructions to install ``boslexicon``
-- Other prerequisites here
+- Python 3.11 or later
+- ``boslexicon`` installed. See :doc:`/overview/installation`.
+
+The raw lexicon is ``data/oe_bt.txt`` in the repository. A record is one line,
+``key@body@key``.
+
+See the installed commands
+--------------------------
+
+.. code-block:: bash
+
+    boslexicon --help
+    boslexicon version
+    boslexicon settings
+    boslexicon --output json settings
+
+``version`` always prints a Rich table. ``settings`` follows ``--output``:
+``table`` (the default), ``json``, or ``text``.
+
+``--verbose`` on ``settings`` adds a line with the number of settings.
+``--quiet`` suppresses console output for that invocation.
 
 Configuration
 -------------
 
-Typically the defaults that ship with ``boslexicon``
-will work. If you need to change those defaults, you can create a configuration
-file at ``~/.boslexicon.conf``:
-
-You can configure ``boslexicon`` using configuration
-files or environment variables. See :doc:`/overview/configuration` for more
-details.
-
-Basic Usage
------------
-
-Get Help
-^^^^^^^^
-
-.. code-block:: bash
-
-    # Show main help
-    boslexicon --help
-
-    # Show help for specific command groups
-    boslexicon group1 --help
-    boslexicon group2 --help
-    boslexicon group3 --help
-    boslexicon settings --help
-
-Feature 1 Usage
-^^^^^^^^^^^^^^^
-
-.. code-block:: bash
-
-    # List all features
-    boslexicon group1 feature1
-
-    # Filter services by pattern
-    boslexicon group1 feature1 --arg "foo" --arg "bar"
-
-
-Feature 2 Usage
-^^^^^^^^^^^^^^^
-
-.. code-block:: bash
-
-    # List all features
-    boslexicon group2 feature2
-
-    # Filter services by pattern
-    boslexicon group2 feature2 --arg "foo" --arg "bar"
-
-Output Formats
-^^^^^^^^^^^^^^
-
-.. code-block:: bash
-
-    # Use table format (default) for human reading
-    boslexicon group1 feature1 --output table
-
-    # Use JSON format for scripting
-    boslexicon group1 feature1 --output json
-
-    # Use text format for simple output
-    boslexicon group1 feature1 --output text
-
-    # Use text format for settings
-    boslexicon group1 feature1 --output text settings
+Defaults are enough to print the version and the settings. To change a stored
+setting, see :doc:`/overview/configuration`. The file the loader reads is
+``~/.boslexicon.toml`` or ``./.boslexicon.toml``, not ``~/.boslexicon.conf``.
 
 Next Steps
 ----------
 
-Now that you have the basics working:
-
-1. **Usage**: See :doc:`/overview/usage` for more advanced features and detailed examples.
-2. **Configuration**: See :doc:`/overview/configuration` for configuration options.
-3. **Troubleshooting**: See the troubleshooting sections in each guide for common issues.
-
-Getting Help
-------------
-
-- Check the full documentation for detailed examples
-- Review the troubleshooting sections in each guide
-- Report issues on the GitHub repository
+1. :doc:`/overview/usage` for ``version`` and ``settings``.
+2. :doc:`/overview/command_reconcile` for ``reconcile resolve`` and
+   ``reconcile review``.
+3. :doc:`/overview/configuration` for settings files.

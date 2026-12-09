@@ -1,6 +1,6 @@
-==========
+===========
 boslexicon
-==========
+===========
 
 .. toctree::
    :maxdepth: 2
@@ -16,6 +16,7 @@ boslexicon
    :hidden:
 
    overview/usage
+   overview/command_reconcile
    overview/configuration
    overview/faq
 
@@ -43,52 +44,27 @@ boslexicon
 
 Current version is |release|.
 
-``boslexicon`` is a Python command-line tool for
-__FILL_ME_IN__
+``boslexicon`` is the command-line tool for the raw Bosworth-Toller file
+``data/oe_bt.txt``. A record is one line, ``key@body@key``. The file has
+58,163 lines. bosworthtoller.com is the authority for a printed reading.
 
-Core Features
--------------
-
-boslexicon provides the following key features:
-
-**Core Feature 1**
-
-    - **Highlight 1**: Describe a part of feature 1
-    - **Highlight 2**: Describe a part of feature 1
-
-**Core Feature 2**
-
-    - **Highlight 1**: Describe a part of feature 2
-    - **Highlight 2**: Describe a part of feature 2
-
+The installed commands are ``version``, ``settings``, and ``reconcile``.
+``reconcile`` is described in :doc:`/overview/command_reconcile` and
+specified in :doc:`/adr/0002-resolve-flags-by-a-main-run-and-a-manual-fix-ledger`.
 
 Getting Started
 ---------------
 
-To get started with boslexicon:
+1. **Installation**: :doc:`/overview/installation`
+2. **Quick Start**: :doc:`/overview/quickstart`
+3. **Commands**: :doc:`/overview/usage`
+4. **Configuration**: :doc:`/overview/configuration`
+5. **FAQ**: :doc:`/overview/faq`
 
-1. **Installation**: Follow the :doc:`/overview/installation` guide
-2. **Quick Start**: See the :doc:`/overview/quickstart` guide for basic usage
-3. **Usage Guide**: Learn about commands and options in :doc:`/overview/usage`
-4. **Configuration**: Learn about configuration options in :doc:`/overview/configuration`
-5. **FAQ**: Check the :doc:`/overview/faq` section for common questions and troubleshooting
-
-For developers, see the :doc:`/runbook/contributing` and :doc:`/runbook/coding_standards` guides.
+For developers, see :doc:`/runbook/contributing` and
+:doc:`/runbook/coding_standards`.
 
 Requirements
 ------------
 
 - Python 3.11 or later
-
-Common Use Cases
-----------------
-
-**Core Use Case 1**
-
-    - Aspect 1
-    - Aspect 2
-
-**Core Use Case 2**
-
-    - Aspect 1
-    - Aspect 2

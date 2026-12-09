@@ -1,205 +1,92 @@
 Frequently Asked Questions
 ==========================
 
-This section answers common questions about tfmate and provides solutions to frequently encountered issues.
-
-General Questions
------------------
-
 What is boslexicon?
-^^^^^^^^^^^^^^^^^^^
-
-boslexicon is a Python command-line tool designed for __FILL_ME_IN__. It provides capabilities for:
-
-- Feature 1
-- Feature 2
-
-Installation Issues
 -------------------
 
-How do I install boslexicon?
-^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+``boslexicon`` is the command-line tool for the raw Bosworth-Toller file
+``data/oe_bt.txt``. A record is one line, ``key@body@key``. The installed
+commands are ``version``, ``settings``, and ``reconcile``.
 
-See the :doc:`installation` guide for detailed installation instructions. The recommended methods are:
-
-- Using ``uv tool``: ``uv tool install boslexicon``
-- Using ``pipx``: ``pipx install boslexicon``
-- Using ``pip``: ``pip install boslexicon``
-- From source: Clone the repository and run ``uv sync``
-
-I get a "command not found" error after installation
-^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-
-This usually means the installation directory is not in your PATH. Try:
-
-1. Restart your terminal session
-2. Check if the installation directory is in your PATH
-3. For ``pipx`` installations, ensure ``pipx`` is in your PATH
-4. For ``uv tool`` installations, ensure ``uv`` is properly configured
-
-Usage Questions
----------------
-
-How do I use feature 1?
-^^^^^^^^^^^^^^^^^^^^^^^
-
-.. code-block:: bash
-
-    # List all features
-    boslexicon group1 feature1
-
-    # Filter services by pattern
-    boslexicon group1 feature1 --arg "foo" --arg "bar"
-
-Output and Formatting Issues
-----------------------------
-
-How do I change the output format?
-^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-
-Use the ``--output`` option:
-
-.. code-block:: bash
-
-    # JSON output
-    boslexicon --output json group1 feature1
-
-    # Table output (default)
-    boslexicon --output table group1 feature1
-
-    # Text output
-    boslexicon --output text group1 feature1
-
-The output format applies to all commands in the session.
-
-How do I enable verbose output?
-^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-
-Use the ``--verbose`` option:
-
-.. code-block:: bash
-
-    # Enable verbose output
-    boslexicon --verbose group1 feature1
-
-    # Verbose output with specific command
-    boslexicon --verbose group1 feature1
-
-Verbose output shows additional details about:
-
-- Details 1
-- Details 2
-
-How do I suppress output except errors?
-^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-
-Use the ``--quiet`` option:
-
-.. code-block:: bash
-
-    # Suppress all output except errors
-    boslexicon --quiet group1 feature1
-
-This is useful in scripts where you only want to see error messages.
-
-Configuration Issues
+How do I install it?
 --------------------
 
-How do I use a custom configuration file?
-^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+See :doc:`installation`. Python 3.11 or later is required.
 
-Use the ``--config-file`` option:
+The ``boslexicon`` command is not found
+---------------------------------------
 
-.. code-block:: bash
+The install location is not on ``PATH``. Open a new terminal. For a ``uv``
+or ``pipx`` install, confirm that tool's bin directory is on ``PATH``. From
+a source checkout, run ``uv run boslexicon version``.
 
-    # Use custom configuration file
-    boslexicon --config-file /path/to/config.toml group1 feature1
-
-The configuration file should be in TOML format. See the :doc:`configuration` guide for details.
-
-What configuration options are available?
-^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-
-tfmate supports configuration for:
-
-- Configuration thing 1
-- Configuration thing 2
-
-See the :doc:`configuration` guide for a complete list of options.
-
-Troubleshooting
----------------
-
-Problem 1
-^^^^^^^^^
-
-This can happen due to:
-
-1. **Network latency**: Feature 1 depends on network speed
-3. **Cold Feature 1 requests**: First access to Feature 1 objects may be slower
-
-Solutions:
+How do I see the current settings?
+----------------------------------
 
 .. code-block:: bash
 
-    # Use verbose mode to see timing information
-    boslexicon --verbose group1 feature1
+    boslexicon settings
+    boslexicon --output json settings
+    boslexicon --output text settings
 
-Performance and Limitations
----------------------------
+There is no ``settings show`` subcommand.
 
-What are the performance characteristics?
-^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+How do I change the output format?
+----------------------------------
 
-- **Feature 1**: Feature 1 depends on network speed
-- **Feature 2**: Feature 2 depends on # sloths in Africa
+``--output`` changes how ``settings`` prints for that invocation:
 
-Are there any limitations?
-^^^^^^^^^^^^^^^^^^^^^^^^^^
+.. code-block:: bash
 
-- Limitation 1
-- Limitation 2
+    boslexicon --output json settings
+    boslexicon --output table settings
+    boslexicon --output text settings
 
-Can I use boslexicon in CI/CD pipelines?
-^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+``version`` always prints a Rich table. To change the stored
+``default_output_format``, set it in the TOML file. See
+:doc:`configuration`.
 
-Yes, boslexicon is designed to work in CI/CD environments:
+What does ``--verbose`` print?
+------------------------------
 
-.. code-block:: yaml
+On ``settings``, ``--verbose`` adds a line with the number of settings after
+the table, JSON, or text.
 
-    # Example configuration for various CI/CD providers
+What does ``--quiet`` do?
+-------------------------
 
+``--quiet`` suppresses console output for that invocation. The stored
+``quiet_mode`` field is separate. ``settings`` will display it, and the
+current commands do not read it in place of ``--quiet``.
 
-Getting Help
-------------
+Where is the configuration file?
+--------------------------------
 
-Where can I get more help?
-^^^^^^^^^^^^^^^^^^^^^^^^^^
+The loader reads one of these, and the last one that exists wins:
 
-1. **Documentation**: Check the other sections of this documentation
-2. **Command help**: Use ``boslexicon --help`` or ``boslexicon <command> --help``
-3. **Verbose mode**: Use ``--verbose`` for detailed error information
-4. **GitHub issues**: Report bugs or request features on the project repository
+- ``/etc/boslexicon.toml``
+- ``~/.boslexicon.toml``
+- ``./.boslexicon.toml``
+- the file given to ``--config-file``
+
+.. code-block:: bash
+
+    boslexicon --config-file ./.boslexicon.toml settings
+
+See :doc:`configuration` for the fields and for the rule that a found file
+is not overridden by environment variables.
+
+What are the flags in ``oe_bt.txt``?
+------------------------------------
+
+``UNCERTAIN``, ``ILLEGIBLE``, ``ILLIGIBLE``, ``ILLEGABLE``, ``GREEK``, and
+``HEBREW`` mark a printed character or word that was not recovered. A flag
+is not a needs-review mark. The command that resolves them is ``reconcile``,
+described in :doc:`command_reconcile` and specified in
+:doc:`/adr/0002-resolve-flags-by-a-main-run-and-a-manual-fix-ledger`.
 
 How do I report a bug?
-^^^^^^^^^^^^^^^^^^^^^^
+----------------------
 
-When reporting a bug, please include:
-
-1. **Command used**: The exact command that failed
-2. **Error message**: The complete error output
-3. **Environment**: OS, Python version, tfmate version
-6. **Verbose output**: Use ``--verbose`` and include the output
-
-Example bug report:
-
-.. code-block:: text
-
-    Command: boslexicon group1 feature1 --arg "foo" --arg "bar"
-    Error: Feature 1 error
-    OS: macOS 14.0
-    Python: 3.11.9
-    boslexicon: 0.1.0
-
-    Verbose output:
-    [Include verbose output here]
+Include the command, the full error, the operating system, the Python
+version, and the ``boslexicon`` version from ``boslexicon version``.

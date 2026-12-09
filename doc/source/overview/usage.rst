@@ -1,307 +1,102 @@
 Using the Command Line Interface
 ================================
 
-The ``boslexicon`` command-line interface provides
-supporting functionality for working with __FILL_ME_IN__. This guide covers all
-available commands and options.
+The installed commands are ``version``, ``settings``, and ``reconcile``. See
+:doc:`/overview/command_reconcile` for the ``reconcile resolve`` and
+``reconcile review`` commands.
 
 Getting Help
 ------------
 
-Basic Help
-^^^^^^^^^^
-
 .. code-block:: bash
 
-    # Show main help
     boslexicon --help
-
-    # Show help for specific command groups
-    boslexicon group1 --help
+    boslexicon version --help
+    boslexicon settings --help
 
 Command Structure
 -----------------
 
-The CLI follows a hierarchical command structure:
-
 .. code-block:: bash
 
-    boslexicon [global-options] <command-group> <subcommand> [options]
+    boslexicon [global-options] <command>
 
 Global Options
 --------------
 
-Common options available for all commands:
+These options are on the top-level group:
 
 .. code-block:: bash
 
-    # Enable verbose output
-    boslexicon --verbose command
+    boslexicon --verbose settings
+    boslexicon --quiet settings
+    boslexicon --config-file /path/to/config.toml settings
+    boslexicon --output json settings
+    boslexicon --output table settings
+    boslexicon --output text settings
 
-    # Suppress all output except errors
-    boslexicon --quiet command
+``--output`` chooses how ``settings`` prints. It does not change the stored
+``default_output_format``. ``version`` ignores ``--output`` and always prints
+a Rich table.
 
-    # Specify custom configuration file
-    boslexicon --config-file /path/to/config.yaml command
+``--config-file`` must name a file that exists. It is read before settings
+are loaded. See :doc:`/overview/configuration`.
 
-    # Choose output format (json, table, text)
-    boslexicon --output json command
-    boslexicon --output table command
-    boslexicon --output text command
+``version``
+-----------
 
-Group1 Commands
----------------
-
-The ``group1`` command group provides tools for __FILL_ME_IN__.
-
-Feature 1 Usage
-^^^^^^^^^^^^^^^
-
-Analyze __FILL_ME_IN__ to understand the setup:
+Print the versions of ``boslexicon``, ``click``, ``rich``, and ``pydantic``.
 
 .. code-block:: bash
 
-    # Description of feature 1
-    boslexicon group1 feature1
+    boslexicon version
 
-    # Use arguments
-    boslexicon group1 feature1 --arg "foo" --arg "bar"
+``settings``
+------------
 
-    # Use JSON output
-    boslexicon --output json group1 feature1
-
-Example output:
-
-.. code-block:: json
-
-    {
-      "arg1": "foo",
-      "arg2": "bar",
-    }
-
-
-Group2 Commands
----------------
-
-The ``group2`` command group provides tools for __FILL_ME_IN__.
-
-Feature 2 Usage
-^^^^^^^^^^^^^^^
-
-List all available AWS services from botocore definitions:
+Print every field of the loaded settings. There is no ``settings show``
+subcommand. The command itself prints the settings.
 
 .. code-block:: bash
 
-    # Basic usage
-    boslexicon group2 feature2
+    boslexicon settings
+    boslexicon --output json settings
+    boslexicon --output text settings
+    boslexicon --verbose settings
 
-    # Use arguments
-    boslexicon group2 feature2 --arg "foo" --arg "bar"
+- **table**, the default: a Rich table with the setting name and the value.
+- **json**: one JSON object.
+- **text**: one ``name: value`` block per setting.
+- **--verbose**: after the settings, a line with how many settings were printed.
 
-    # Use JSON output
-    boslexicon --output json group2 feature2
+``app_name`` and ``app_version`` are frozen. A configuration file cannot
+change them.
 
-Example output:
+Output of ``settings``
+----------------------
 
-.. code-block:: json
+The stored fields are:
 
-    [
-      {
-        "arg1": "foo",
-        "arg2": "bar",
-      },
-      {
-        "arg1": "foo",
-        "arg2": "bar",
-      }
-    ]
+- ``app_name``: ``boslexicon``
+- ``app_version``: ``0.1.0``
+- ``default_output_format``: ``table``, ``json``, or ``text``
+- ``enable_colors``: boolean, default ``true``
+- ``quiet_mode``: boolean, default ``false``
+- ``log_level``: ``DEBUG``, ``INFO``, ``WARNING``, or ``ERROR``
+- ``log_file``: a path, or ``null``
+- ``bosworth_toller_user_agent``: the ``User-Agent`` sent to
+  bosworthtoller.com, default ``Mozilla/5.0 (wyrdcraeft research; polite
+  crawl)``
+- ``bosworth_toller_wait_seconds``: seconds to wait between requests,
+  default ``6``
+- ``bosworth_toller_cache_dir``: the entry-page cache directory, default
+  ``reconcile/cache`` at the repository root
 
-
-Show Settings
-^^^^^^^^^^^^^
-
-    Use JSON output
-    ===============
-
-    boslexicon --output json settings show
-
-Example output:
-
-.. code-block:: json
-
-    {
-      "app_name": "boslexicon",
-      "app_version": "1.2.3",
-      "default_output_format": "table",
-      "enable_colors": true,
-      "quiet_mode": false,
-      "log_level": "INFO",
-      "log_file": null
-    }
-
-Output Formats
---------------
-
-JSON Format
-^^^^^^^^^^^
-
-.. code-block:: bash
-
-    # JSON output for scripting and automation
-    boslexicon --output json group1 feature1 > config.json
-
-    # JSON output for settings
-    boslexicon --output json settings show > settings.json
-
-Table Format (Default)
-^^^^^^^^^^^^^^^^^^^^^^
-
-.. code-block:: bash
-
-    # Table output for better readability
-    boslexicon group1 feature1
-
-    # Table output for AWS services
-    boslexicon group2 feature2
-
-    # Table output for settings
-    boslexicon settings show
-
-Text Format
-^^^^^^^^^^^
-
-.. code-block:: bash
-
-    # Simple text output
-    boslexicon --output text group1 feature1
-
-    # Text output for settings
-    boslexicon --output text settings show
+``settings`` displays these values. The current commands take their quiet
+flag, verbose flag, and print format from the command line, not from
+``quiet_mode``, ``enable_colors``, ``log_level``, or ``log_file``.
 
 Configuration
 -------------
 
-See :doc:`/overview/configuration` for details on how to configure
-``boslexicon`` for your specific environment.
-
-Examples
---------
-
-Basic Usage Examples
-^^^^^^^^^^^^^^^^^^^^
-
-.. code-block:: bash
-
-    # Sample usage 1
-    boslexicon group1 feature1 --arg1 "foo" --arg2 "bar"
-
-    # Sample usage 2
-    boslexicon group2 feature2 --arg1 "foo" --arg2 "bar"
-
-    # Show current settings
-    boslexicon settings show
-
-Advanced Usage Examples
-^^^^^^^^^^^^^^^^^^^^^^^
-
-.. code-block:: bash
-
-    # Advanced usage 1
-    boslexicon group1 feature1 --arg1 "foo" --arg2 "bar"
-
-    # Advanced usage 2
-    boslexicon group2 feature2 --arg1 "foo" --arg2 "bar"
-
-Scripting Examples
-^^^^^^^^^^^^^^^^^^
-
-.. code-block:: bash
-
-    #!/bin/bash
-
-    echo "Doing something..."
-
-    # Analyze something
-    echo "Analysis:"
-    boslexicon --output table group1 feature1
-
-    echo "Analysis complete."
-
-Error Handling
---------------
-
-Common Error Scenarios
-^^^^^^^^^^^^^^^^^^^^^^
-
-**Error 1**
-
-    .. code-block:: bash
-
-        # Error: No __FILL_ME_IN__ found
-        boslexicon group1 feature1
-        # Error: No __FILL_ME_IN__ found
-
-        # Solution: Ensure you're in the right directory
-        ls *.tf
-
-Troubleshooting
----------------
-
-Debugging Commands
-^^^^^^^^^^^^^^^^^^
-
-.. code-block:: bash
-
-    # Enable verbose output for debugging
-    boslexicon --verbose group1 feature1
-
-    # Do something to check if it's working
-    bash command here
-
-Common Issues
-~~~~~~~~~~~~~
-
-**__FILL_ME_IN__**
-
-    - Ensure that ..
-    - Verify file permissions
-
-**Output Format Issues**
-
-    - Use ``--output json`` for machine-readable output
-    - Use ``--output table`` for human-readable output
-    - Use ``--output text`` for simple text output
-
-
-Best Practices
---------------
-
-Output Format Selection
-~~~~~~~~~~~~~~~~~~~~~~~
-
-Choose appropriate output formats:
-
-.. code-block:: bash
-
-    # Use JSON for scripting and automation
-    boslexicon --output json group1 feature1 > config.json
-
-    # Use table for human reading
-    boslexicon --output table group1 feature1
-
-    # Use text for simple lists
-    boslexicon --output text group1 feature1 --names-only
-
-Configuration Management
-~~~~~~~~~~~~~~~~~~~~~~~~
-
-Use configuration files when necessary:
-
-.. code-block:: bash
-
-    # Use custom configuration file
-    boslexicon --config-file ./boslexicon.toml group1 feature1
-
-    # Set environment variables
-    export boslexicon_CONFIG_FILE=./boslexicon.toml
-    boslexicon group1 feature1
+See :doc:`/overview/configuration`.
