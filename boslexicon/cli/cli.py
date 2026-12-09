@@ -1,15 +1,23 @@
 from __future__ import annotations
 
-from importlib.metadata import Distribution
 import json
 import os
 import sys
+from importlib.metadata import Distribution
+from pathlib import Path
 
 import click
 from rich.table import Table
 
 import boslexicon
 
+from ..reconcile.lock import LockHeld
+from ..reconcile.resolve import (
+    FLAGS,
+    default_data_file,
+    default_state_dir,
+    run_resolve,
+)
 from ..settings import Settings
 from .utils import console, print_error, print_info
 
@@ -105,3 +113,97 @@ def show_settings(ctx: click.Context):
 
     if verbose:
         print_info(f"Found {len(settings.model_dump())} settings")
+
+
+@cli.group()
+@click.option(
+    "--user-agent",
+    default=None,
+    help="Override the bosworth_toller_user_agent setting for this invocation.",
+)
+@click.option(
+    "--wait",
+    "wait_seconds",
+    type=float,
+    default=None,
+    help="Override the bosworth_toller_wait_seconds setting for this invocation.",
+)
+@click.option(
+    "--cache-dir",
+    type=click.Path(file_okay=False, path_type=Path),
+    default=None,
+    help="Override the bosworth_toller_cache_dir setting for this invocation.",
+)
+@click.pass_context
+def reconcile(
+    ctx: click.Context,
+    user_agent: str | None,
+    wait_seconds: float | None,
+    cache_dir: Path | None,
+) -> None:
+    """
+    Resolve or review OCR flags in ``data/oe_bt.txt`` against
+    bosworthtoller.com.
+    """
+    ctx.ensure_object(dict)
+    settings = ctx.obj.get("settings")
+    if settings is None:
+        settings = Settings()
+        ctx.obj["settings"] = settings
+
+    ctx.obj["user_agent"] = (
+        user_agent if user_agent is not None else settings.bosworth_toller_user_agent
+    )
+    ctx.obj["wait_seconds"] = (
+        wait_seconds
+        if wait_seconds is not None
+        else float(settings.bosworth_toller_wait_seconds)
+    )
+    ctx.obj["cache_dir"] = (
+        cache_dir if cache_dir is not None else settings.bosworth_toller_cache_dir
+    )
+
+
+@reconcile.command("resolve")
+@click.argument("flag", type=click.Choice(FLAGS))
+@click.option(
+    "--data-file",
+    type=click.Path(exists=True, dir_okay=False, path_type=Path),
+    default=str(default_data_file()),
+    show_default=True,
+    help="The dictionary text file to walk and, on an agreement, edit.",
+)
+@click.option(
+    "--state-dir",
+    type=click.Path(file_okay=False, path_type=Path),
+    default=str(default_state_dir()),
+    show_default=True,
+    help="Where ledger.json, run.json, and reconcile.lock live.",
+)
+@click.pass_context
+def resolve(
+    ctx: click.Context,
+    flag: str,
+    data_file: Path,
+    state_dir: Path,
+) -> None:
+    """
+    Walk every instance of FLAG in ``data/oe_bt.txt``, writing a gap
+    only when bosworthtoller.com's copies agree, and recording every
+    other case in the manual-fix ledger.
+    """
+    try:
+        outcome = run_resolve(
+            flag,
+            data_file=data_file,
+            state_dir=state_dir,
+            cache_dir=ctx.obj["cache_dir"],
+            wait_seconds=ctx.obj["wait_seconds"],
+            user_agent=ctx.obj["user_agent"],
+        )
+    except LockHeld as exc:
+        print_error(str(exc))
+        sys.exit(1)
+
+    if outcome.exited:
+        sys.exit(1)
