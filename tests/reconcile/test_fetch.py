@@ -141,6 +141,25 @@ class TestMatchingEntryUrls:
         assert entry_url(465) == SPIKE_ENTRY_URL
         assert entry_url(7) == "https://bosworthtoller.com/000007"
 
+    def test_eth_in_the_query_matches_thorn_in_the_result_text(self):
+        # ADR 0002, section 3: the site is treated as matching either
+        # character, for this membership test only.
+        entries = [{"id": 9, "search": "has eorþ in it"}]
+        document = _search_response(entries).decode("utf-8")
+
+        urls = matching_entry_urls(document, ("eorð",))
+
+        assert urls == [entry_url(9)]
+
+    def test_a_case_difference_in_another_letter_is_not_a_match(self):
+        # Only eth and thorn are folded here; no other letter's case is.
+        entries = [{"id": 9, "search": "has fæder in it"}]
+        document = _search_response(entries).decode("utf-8")
+
+        urls = matching_entry_urls(document, ("Fæder",))
+
+        assert urls == []
+
 
 class TestEntryRegions:
     """``entry_regions`` reads the saved entry-page fixture."""
@@ -483,6 +502,30 @@ class TestFetchEntries:
                     Response(301, b""),
                     Response(301, b""),
                 ],
+            }
+        )
+
+        with pytest.raises(FetchError):
+            fetch_entries(
+                WORDS,
+                "examples",
+                cache_dir=tmp_path,
+                wait_seconds=6,
+                user_agent="test-agent",
+                transport=transport,
+                sleep=FakeSleep(),
+            )
+
+    def test_a_200_search_body_that_is_not_json_is_a_fetch_error(self, tmp_path):
+        # A 200 that is not the expected JSON paginator -- an HTML error
+        # page served with status 200, for instance -- must become a
+        # FetchError, not a raw JSONDecodeError, so the caller only
+        # ever needs to catch one exception type.
+        transport = FakeTransport(
+            {
+                ("POST", search_url(WORDS, "examples")): [
+                    Response(200, b"<html>not json</html>")
+                ]
             }
         )
 

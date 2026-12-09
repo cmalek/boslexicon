@@ -337,7 +337,12 @@ def _resume(directory: Path, run: Run, instances: Sequence[Instance]) -> OpenRun
 def _start_new(
     directory: Path, flag: str, instances: tuple[Instance, ...]
 ) -> OpenRun:
-    """Snapshot `instances` as a fresh ``running`` run for `flag`."""
+    """
+    Snapshot `instances` as a fresh ``running`` run for `flag`.
+
+    Finishes immediately, the same way `_resume` does, when every
+    instance is already accounted for by a surviving ledger row.
+    """
     ledger = _load_ledger(directory)
     present_raw_lines = {i.raw_line for i in instances}
 
@@ -357,9 +362,10 @@ def _start_new(
     new_run = Run(
         flag=flag, status="running", start=instances, successes=(), repairs=()
     )
+    updated = _maybe_finish(new_run, kept_ledger)
 
     # Save the run first; see `_resume` for why.
-    _save_run(directory, new_run)
+    _save_run(directory, updated)
     _save_ledger(directory, kept_ledger)
 
     to_fetch = tuple(i for i in instances if i not in surviving)
@@ -522,24 +528,31 @@ def record_success(directory: Path, raw_line: str, offset: int) -> None:
         Saves `run.json` atomically with `(raw_line, offset)` added to
         the running snapshot's successes. Marks it ``finished`` when
         every start instance is now a success, a remaining failure, or a
-        repair.
+        repair. When `(raw_line, offset)` is already recorded as a
+        success, nothing is written, even when the run has since
+        finished: the same instance can be judged twice when a line
+        glues two byte-identical flagged lines together as one
+        :class:`Instance`, and the second judgment must not raise just
+        because the first one already finished the run.
 
     Raises:
-        RuntimeError: There is no ``running`` snapshot to record this
-            success against.
+        RuntimeError: `(raw_line, offset)` is not already a recorded
+            success, and there is no ``running`` snapshot to record it
+            against.
 
     """
     directory = Path(directory)
     run = _load_run(directory)
+    instance = Instance(raw_line, offset)
+
+    if run is not None and instance in run.successes:
+        return
+
     if run is None or run.status != "running":
         msg = "No running snapshot to record a success against."
         raise RuntimeError(msg)
 
-    instance = Instance(raw_line, offset)
-    if instance in run.successes:
-        successes = run.successes
-    else:
-        successes = (*run.successes, instance)
+    successes = (*run.successes, instance)
 
     ledger = _load_ledger(directory)
     updated = _maybe_finish(replace(run, successes=successes), ledger)

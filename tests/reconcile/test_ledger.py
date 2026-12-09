@@ -188,6 +188,28 @@ class TestOpenRunFreshStart:
         assert len(rows) == 1
         assert rows[0]["raw_line"] == LINE_C
 
+    def test_fresh_start_with_every_instance_already_a_row_finishes(
+        self, tmp_path
+    ):
+        # Every current instance is already a surviving ledger row for
+        # this flag, so there is nothing left to fetch: this fresh open
+        # must finish on its own, the same way `_resume` would, instead
+        # of leaving `run.json` "running" forever.
+        append_failure(tmp_path, _failure(INSTANCE_C, reason="anchor"))
+
+        result = open_run(tmp_path, FLAG, [INSTANCE_C])
+
+        assert result.to_fetch == ()
+        record = _read_json(tmp_path / "run.json")
+        assert record["status"] == "finished"
+
+        # A "running" record for this flag that never finished used to
+        # make every other flag's `open_run` call exit early; a
+        # finished record must not.
+        other_result = open_run(tmp_path, OTHER_FLAG, [INSTANCE_A])
+
+        assert other_result.must_exit is False
+
     def test_fresh_start_drops_this_flags_row_whose_line_is_gone(
         self, tmp_path
     ):
@@ -436,6 +458,37 @@ class TestRecordSuccess:
 
         record = _read_json(tmp_path / "run.json")
         assert record["status"] == "finished"
+
+    def test_repeated_success_for_the_same_instance_does_not_raise(
+        self, tmp_path
+    ):
+        # Two byte-identical flagged lines are one `Instance`, so the
+        # resolve loop can judge it twice. The second `record_success`
+        # call for it runs after the run has already finished, and must
+        # neither raise nor change the record.
+        open_run(tmp_path, FLAG, [INSTANCE_A, INSTANCE_B])
+        record_success(tmp_path, LINE_A, OFFSET_A)
+        append_failure(tmp_path, _failure(INSTANCE_B, reason="anchor"))
+
+        record = _read_json(tmp_path / "run.json")
+        assert record["status"] == "finished"
+
+        record_success(tmp_path, LINE_A, OFFSET_A)
+
+        assert _read_json(tmp_path / "run.json") == record
+
+    def test_a_not_yet_recorded_instance_against_a_finished_run_still_raises(
+        self, tmp_path
+    ):
+        open_run(tmp_path, FLAG, [INSTANCE_A, INSTANCE_B])
+        record_success(tmp_path, LINE_A, OFFSET_A)
+        append_failure(tmp_path, _failure(INSTANCE_B, reason="anchor"))
+
+        record = _read_json(tmp_path / "run.json")
+        assert record["status"] == "finished"
+
+        with pytest.raises(RuntimeError):
+            record_success(tmp_path, LINE_C, OFFSET_C)
 
 
 class TestStartedCountsGluedFlag:

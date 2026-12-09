@@ -356,6 +356,49 @@ class TestResolveFetchFailure:
         assert ledger[0]["passage"] is None
 
 
+class TestResolveNonJsonSearchBody:
+    """A 200 search response that is not JSON is one `fetch` failure."""
+
+    def test_non_json_200_search_body_is_one_fetch_failure_no_write(
+        self, tmp_path, runner, monkeypatch
+    ):
+        line = "alpha UNCERTAIN omega"
+        data_file = tmp_path / "oe_bt.txt"
+        data_file.write_text(line + "\n", encoding="utf-8")
+        state_dir = tmp_path / "state"
+        cache_dir = tmp_path / "cache"
+
+        flag_at = line.index(FLAG)
+        query = choose_query(line, flag_at, opening_tokens(data_file.read_text()))
+        assert query is not None
+        search_endpoint = search_url(query.acute_words, query.field)
+
+        # A 200 whose body is not the expected JSON paginator -- the
+        # kind of response a changed or errored search endpoint could
+        # still serve with status 200.
+        transport = FakeTransport(
+            {("POST", search_endpoint): [Response(200, b"<html>oops</html>")]}
+        )
+        monkeypatch.setattr(resolve_module, "_http_transport", transport)
+
+        result = _invoke(
+            runner, FLAG, data_file=data_file, state_dir=state_dir, cache_dir=cache_dir
+        )
+
+        # It must not escape `run_resolve` as a raw JSONDecodeError.
+        assert result.exit_code == 0, result.output
+        assert result.exception is None
+        assert data_file.read_text(encoding="utf-8") == line + "\n"
+
+        ledger = _read_json(state_dir / "ledger.json")
+        assert len(ledger) == 1
+        assert ledger[0]["raw_line"] == line
+        assert ledger[0]["reason"] == "fetch"
+
+        run_record = _read_json(state_dir / "run.json")
+        assert run_record["status"] == "finished"
+
+
 class TestResolveNoQueryWord:
     """No usable query word is a ledger row with no request."""
 

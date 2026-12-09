@@ -67,6 +67,13 @@ _EXAMPLE_OPEN = '<li class="btd--entry-sense-example">'
 _LI_OPEN_RE = re.compile(r"<li\b", re.IGNORECASE)
 _LI_CLOSE_RE = re.compile(r"</li\s*>", re.IGNORECASE)
 
+#: Folds ``ð``, ``Ð``, ``þ``, and ``Þ`` to one character, for
+#: :func:`matching_entry_urls`'s membership test only. Per the ADR, the
+#: site is treated as matching either character there; no other letter
+#: is folded, and the outbound query and the file comparison in
+#: :mod:`boslexicon.reconcile.edit` are both unaffected.
+_ETH_THORN_FOLD = str.maketrans({"ð": "þ", "Ð": "þ", "þ": "þ", "Þ": "þ"})
+
 
 class Timeout(NamedTuple):
     """The two timeout numbers every request carries."""
@@ -167,14 +174,18 @@ def matching_entry_urls(document: str, words: Sequence[str]) -> list[str]:
     Returns:
         One URL per matching result, in the order ``data`` lists them.
         A result is not deduplicated against another result with the
-        same text; `child_entries` is never consulted.
+        same text; `child_entries` is never consulted. For this
+        membership test only, ``ð``, ``Ð``, ``þ``, and ``Þ`` are treated
+        as the same character; no other letter is case-folded, so
+        ``Fæder`` still does not match ``fæder``.
 
     """
     payload = json.loads(document)
     urls: list[str] = []
     for item in payload.get("data", []):
         text = item.get("search") or ""
-        if all(word in text for word in words):
+        folded_text = text.translate(_ETH_THORN_FOLD)
+        if all(word.translate(_ETH_THORN_FOLD) in folded_text for word in words):
             urls.append(entry_url(item["id"]))
     return urls
 
@@ -466,7 +477,10 @@ def fetch_entries(
 
     Raises:
         FetchError: The search request, or any entry page request,
-            redirected twice in a row or returned a non-200 status.
+            redirected twice in a row or returned a non-200 status, or
+            the search response's body, though a 200, was not the
+            expected UTF-8 JSON paginator -- a result page that changed
+            shape, or a non-JSON error page served with status 200.
 
     Returns:
         One :class:`EntryPage` per matching entry, in the order
@@ -476,8 +490,12 @@ def fetch_entries(
     headers = _headers(user_agent)
     endpoint = search_url(words, field)
     search_body = _request(transport, "POST", endpoint, headers, wait_seconds, sleep)
-    document = search_body.decode("utf-8")
-    urls = matching_entry_urls(document, words)
+    try:
+        document = search_body.decode("utf-8")
+        urls = matching_entry_urls(document, words)
+    except (UnicodeDecodeError, json.JSONDecodeError, KeyError) as exc:
+        msg = f"POST {endpoint} returned a 200 body that is not the expected JSON."
+        raise FetchError(msg) from exc
 
     directory = resolve_cache_dir(cache_dir)
 
