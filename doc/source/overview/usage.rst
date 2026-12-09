@@ -13,6 +13,9 @@ Getting Help
     boslexicon --help
     boslexicon version --help
     boslexicon settings --help
+    boslexicon reconcile --help
+    boslexicon reconcile resolve --help
+    boslexicon reconcile review --help
 
 Command Structure
 -----------------
@@ -87,14 +90,18 @@ The stored fields are:
 - ``bosworth_toller_user_agent``: the ``User-Agent`` sent to
   bosworthtoller.com, default ``Mozilla/5.0 (wyrdcraeft research; polite
   crawl)``
-- ``bosworth_toller_wait_seconds``: seconds to wait between requests,
+- ``bosworth_toller_wait_seconds``: seconds to wait after each request,
   default ``6``
 - ``bosworth_toller_cache_dir``: the entry-page cache directory, default
-  ``reconcile/cache`` at the repository root
+  ``reconcile/cache`` at the repository root, gitignored. A relative path
+  is resolved from the repository root, not from the current directory.
 
 ``settings`` displays these values. The current commands take their quiet
 flag, verbose flag, and print format from the command line, not from
 ``quiet_mode``, ``enable_colors``, ``log_level``, or ``log_file``.
+
+``reconcile resolve`` and ``reconcile review`` also take ``--data-file``
+and ``--state-dir``. See :doc:`/overview/command_reconcile`.
 
 Configuration
 -------------

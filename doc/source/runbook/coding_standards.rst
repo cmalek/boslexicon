@@ -5,7 +5,7 @@ Type hinting
 ------------
 
 - We expect you to use type hints for all functions, methods, classes, and variables.  You may skip type hints for variables that are not used outside of the function, method, class, or module.
-- Use python 3.10+ sytle type hints for all functions and classes.
+- Use Python 3.11 type hints for all functions and classes.
 - For example, this means do not use ``Dict``, ``List``, ``Tuple``, ``Type`` or ``Optional``; use ``dict``, ``list``, ``tuple``, ``type`` or ``<type> | None`` instead.  This is not an exhaustive list.
 - Be specific for collection types.  Try not to use the plain ``dict`` or ``list`` types; use ``dict[<key_type>, <value_type>]`` or ``list[<subtype>]`` instead.
 - For complicated types, add a type alias to ``<project>/types.py`` and use that alias instead.
@@ -95,7 +95,7 @@ Structure
 
     class Person(BaseModel):
         """"
-        Describes an AWS service, e.g. ``ecs``
+        Describes a person.
         """"
 
         #: The person's name

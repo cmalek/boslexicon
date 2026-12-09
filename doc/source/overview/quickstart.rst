@@ -19,9 +19,15 @@ See the installed commands
     boslexicon version
     boslexicon settings
     boslexicon --output json settings
+    boslexicon reconcile resolve --help
+    boslexicon reconcile review --help
 
 ``version`` always prints a Rich table. ``settings`` follows ``--output``:
 ``table`` (the default), ``json``, or ``text``.
+
+``reconcile resolve FLAG`` contacts bosworthtoller.com. ``reconcile review
+FLAG`` does not. The flags and the order of the two commands are in
+:doc:`/overview/command_reconcile`.
 
 ``--verbose`` on ``settings`` adds a line with the number of settings.
 ``--quiet`` suppresses console output for that invocation.

@@ -9,3 +9,4 @@ repository root. A later yes is written there first.
    :maxdepth: 1
 
    0001-bt-readings-lock-one-printed-shape-at-a-time
+   0002-resolve-flags-by-a-main-run-and-a-manual-fix-ledger

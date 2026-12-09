@@ -81,8 +81,14 @@ What are the flags in ``oe_bt.txt``?
 
 ``UNCERTAIN``, ``ILLEGIBLE``, ``ILLIGIBLE``, ``ILLEGABLE``, ``GREEK``, and
 ``HEBREW`` mark a printed character or word that was not recovered. A flag
-is not a needs-review mark. The command that resolves them is ``reconcile``,
-described in :doc:`command_reconcile` and specified in
+is not a needs-review mark.
+
+``boslexicon reconcile resolve FLAG`` writes a gap only when the copies on
+bosworthtoller.com agree, and records every other occurrence in the
+manual-fix ledger. ``boslexicon reconcile review FLAG`` is the screen for
+those rows. It does not fetch. A later ``resolve`` of the same flag skips
+rows that are still in the ledger. The commands are described in
+:doc:`command_reconcile` and specified in
 :doc:`/adr/0002-resolve-flags-by-a-main-run-and-a-manual-fix-ledger`.
 
 How do I report a bug?

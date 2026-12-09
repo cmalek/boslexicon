@@ -1,14 +1,12 @@
 Installation
 ============
 
-This guide covers how to install the ``boslexicon`` package and its dependencies.
+This guide covers how to install the ``boslexicon`` package.
 
 Prerequisites
 -------------
 
-Before installing ``boslexicon``, ensure you have:
-
-- Python 3.10 or higher
+- Python 3.11 or later
 - `uv <https://docs.astral.sh/uv/>`_, `pip <https://pip.pypa.io/en/stable/>`_, or `pipx <https://pipx.pypa.io/stable/>`_
 
 Installation Methods
@@ -20,19 +18,15 @@ From PyPI with ``pip``
 .. code-block:: bash
 
     pip install boslexicon
-    boslexicon --help
-
+    boslexicon version
 
 From PyPI with ``uv``
 ^^^^^^^^^^^^^^^^^^^^^
 
 .. code-block:: bash
 
-    sh -c "$(curl -fsSL https://astral.sh/uv/install)"
     uv tool install boslexicon
-    # Ensure you have ./local/bin in your PATH, since that's where uv puts the
-    # executable
-    boslexicon --help
+    boslexicon version
 
 From PyPI with ``pipx``
 ^^^^^^^^^^^^^^^^^^^^^^^
@@ -40,43 +34,40 @@ From PyPI with ``pipx``
 .. code-block:: bash
 
     pipx install boslexicon
-    boslexicon --help
-
+    boslexicon version
 
 From Source
 ^^^^^^^^^^^
 
-If you want to install from the latest development version:
-
 .. code-block:: bash
 
     git clone https://github.com/cmalek/boslexicon.git
-    sh -c "$(curl -fsSL https://astral.sh/uv/install)"
     cd boslexicon
-    uv tool install .
+    uv sync
+    uv run boslexicon version
 
 Verification
 ------------
 
-After installation, verify that ``boslexicon`` is properly installed:
-
 .. code-block:: shell
 
-    boslexicon --help
+    boslexicon version
+    boslexicon settings
 
+``version`` prints a table of the ``boslexicon``, ``click``, ``rich``, and
+``pydantic`` versions. ``settings`` prints the loaded settings.
 
 Configuration
 -------------
 
-After installation, you may want to configure ``boslexicon`` for your specific
-environment.  See :doc:`configuration` for detailed configuration options.
+See :doc:`configuration` for the settings file and environment variables.
 
 Getting Help
 ------------
 
-If you encounter issues during installation:
+.. code-block:: bash
 
-1. Check the `GitHub issues <https://github.com/cmalek/boslexicon/issues>`_
-2. Review the troubleshooting section above
-3. Ensure your Python environment meets the prerequisites
-4. Try installing in a virtual environment to isolate dependencies
+    boslexicon --help
+    boslexicon version --help
+    boslexicon settings --help
+    boslexicon reconcile --help
