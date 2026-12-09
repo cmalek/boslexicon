@@ -135,6 +135,9 @@ graphify-out/cache/hook_sessions/
 
 # Reconcile runtime. The entry-page cache survives a reboot and is not committed.
 /reconcile/cache/
+/reconcile/ledger.json
+/reconcile/run.json
+/reconcile/reconcile.lock
 
 # University of Glasgow Helsinki Corpus. Download from the distributor;
 # do not vendor the XML or the browser PDFs.
