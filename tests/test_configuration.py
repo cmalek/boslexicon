@@ -39,7 +39,7 @@ class TestConfiguration:
             "Mozilla/5.0 (wyrdcraeft research; polite crawl)"
         )
         assert settings.bosworth_toller_wait_seconds == 6
-        assert settings.bosworth_toller_cache_dir == "/tmp/bt-unc-resolve"
+        assert settings.bosworth_toller_cache_dir == "reconcile/cache"
 
     def test_validate_settings_success(self):
         """Test successful settings validation."""

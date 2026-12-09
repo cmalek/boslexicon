@@ -68,8 +68,8 @@ class Settings(BaseSettings):
         default=6, description="Seconds to wait between bosworthtoller.com requests"
     )
     bosworth_toller_cache_dir: str = Field(
-        default="/tmp/bt-unc-resolve",
-        description="Directory for cached bosworthtoller.com entry pages",
+        default="reconcile/cache",
+        description="Directory for cached bosworthtoller.com entry pages, relative to the repository root",
     )
 
     @classmethod
