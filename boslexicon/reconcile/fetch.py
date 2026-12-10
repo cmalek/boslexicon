@@ -109,6 +109,37 @@ def entry_url(result_id: int) -> str:
     return f"{_HOST}/{result_id:06d}"
 
 
+def fold_eth_thorn(text: str) -> str:
+    """
+    `text` with ``ð``, ``Ð``, ``þ``, and ``Þ`` all read as ``þ``.
+
+    Args:
+        text: Any text.
+
+    Returns:
+        `text` with only those four letters changed.
+
+    """
+    return text.translate(ETH_THORN_FOLD)
+
+
+def contains_all_words(folded_text: str, words: Sequence[str]) -> bool:
+    """
+    The membership test of :func:`matching_entry_urls`: every word is a
+    literal substring of the text, after the eth-thorn fold.
+
+    Args:
+        folded_text: Text already passed through :func:`fold_eth_thorn`.
+        words: The query words, as literal substrings to look for. They
+            are folded here.
+
+    Returns:
+        ``True`` when every word occurs in `folded_text`.
+
+    """
+    return all(fold_eth_thorn(word) in folded_text for word in words)
+
+
 def matching_entry_urls(document: str, words: Sequence[str]) -> list[str]:
     """
     Every entry URL in a search-results `document` whose own ``search``
@@ -131,9 +162,8 @@ def matching_entry_urls(document: str, words: Sequence[str]) -> list[str]:
     payload = json.loads(document)
     urls: list[str] = []
     for item in payload.get("data", []):
-        text = item.get("search") or ""
-        folded_text = text.translate(ETH_THORN_FOLD)
-        if all(word.translate(ETH_THORN_FOLD) in folded_text for word in words):
+        folded_text = fold_eth_thorn(item.get("search") or "")
+        if contains_all_words(folded_text, words):
             urls.append(entry_url(item["id"]))
     return urls
 

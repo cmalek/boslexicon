@@ -6,8 +6,10 @@ from __future__ import annotations
 
 import importlib
 import json
+import os
 
 from boslexicon.cli.cli import cli
+from boslexicon.reconcile.lock import LOCK_FILENAME, acquire
 
 
 class TestCLIVersion:
@@ -220,4 +222,87 @@ class TestReviewCommand:
         assert errors
         assert "reconcile lock held" in errors[0]
         assert app_runs == []
+        assert holder == str(os.getpid())
+
+
+class TestLinkEntriesCommand:
+    """``reconcile link-entries`` runs the backfill under the pid lock."""
+
+    @staticmethod
+    def _stub_backfill(cli_module, monkeypatch, seen):
+        class _Backfill:
+            def __init__(self, _parser, *, cache_dir, state_dir):
+                seen["init"] = (cache_dir, state_dir)
+
+            def unlinked(self, _flag):
+                return 5
+
+            def run(self, flag):
+                seen["flag"] = flag
+                return 3
+
+        monkeypatch.setattr(cli_module, "EntryBackfill", _Backfill)
+
+    def test_link_entries_prints_the_summary_line(
+        self, runner, tmp_path, monkeypatch
+    ):
+        """The service gets the cache and state dirs; one summary line prints."""
+        cli_module = importlib.import_module("boslexicon.cli.cli")
+        state_dir = tmp_path / "state"
+        cache_dir = tmp_path / "cache"
+        seen: dict[str, object] = {}
+        lines: list[str] = []
+        self._stub_backfill(cli_module, monkeypatch, seen)
+        monkeypatch.setattr(
+            cli_module.console, "print", lambda text, *_a, **_k: lines.append(str(text))
+        )
+
+        result = runner.invoke(
+            cli,
+            [
+                "reconcile",
+                "--cache-dir",
+                str(cache_dir),
+                "link-entries",
+                "UNCERTAIN",
+                "--state-dir",
+                str(state_dir),
+            ],
+        )
+
+        assert result.exit_code == 0, result.output
+        assert seen == {"init": (cache_dir, state_dir), "flag": "UNCERTAIN"}
+        assert lines == ["linked 3 of 5 rows"]
+
+    def test_link_entries_fails_when_the_lock_is_held(
+        self, runner, tmp_path, monkeypatch
+    ):
+        """A held reconcile lock stops link-entries before the service runs."""
+        cli_module = importlib.import_module("boslexicon.cli.cli")
+        state_dir = tmp_path / "state"
+        seen: dict[str, object] = {}
+        errors: list[str] = []
+        self._stub_backfill(cli_module, monkeypatch, seen)
+        monkeypatch.setattr(cli_module, "print_error", errors.append)
+
+        with acquire(state_dir):
+            result = runner.invoke(
+                cli,
+                [
+                    "reconcile",
+                    "--cache-dir",
+                    str(tmp_path / "cache"),
+                    "link-entries",
+                    "UNCERTAIN",
+                    "--state-dir",
+                    str(state_dir),
+                ],
+            )
+            holder = (state_dir / LOCK_FILENAME).read_text(encoding="utf-8")
+
+        assert isinstance(result.exception, SystemExit)
+        assert result.exit_code == 1
+        assert errors
+        assert "reconcile lock held" in errors[0]
+        assert "flag" not in seen
         assert holder == str(os.getpid())

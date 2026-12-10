@@ -16,7 +16,10 @@ import os
 import tempfile
 from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import Any, Literal, NamedTuple, Sequence
+from typing import TYPE_CHECKING, Any, Literal, NamedTuple
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping, Sequence
 
 #: Filename for the ledger of every failure, for every flag.
 LEDGER_FILENAME = "ledger.json"
@@ -652,6 +655,41 @@ def set_entry_ids(
     ]
     if updated != ledger:
         _save_ledger(directory, updated)
+
+
+def set_entry_ids_many(
+    directory: Path, entry_ids: Mapping[Instance, Sequence[str]]
+) -> int:
+    """
+    Record the entries of many ledger rows with one load and one save.
+
+    Args:
+        directory: Where ``ledger.json`` lives.
+        entry_ids: For each `(raw_line, offset)` instance, the entry ids
+            to store on every row sitting on it, as
+            :func:`set_entry_ids` does for one.
+
+    Side Effects:
+        Rewrites ``ledger.json`` atomically, once, when any row changes.
+        No other row, and not ``run.json``, is touched.
+
+    Returns:
+        The number of rows whose ``entry_ids`` changed.
+
+    """
+    directory = Path(directory)
+    ledger = _load_ledger(directory)
+    updated: list[Failure] = []
+    changed = 0
+    for row in ledger:
+        ids = tuple(entry_ids[row.instance]) if row.instance in entry_ids else None
+        if ids is not None and ids != row.entry_ids:
+            row = replace(row, entry_ids=ids)  # noqa: PLW2901
+            changed += 1
+        updated.append(row)
+    if changed:
+        _save_ledger(directory, updated)
+    return changed
 
 
 def record_success(directory: Path, raw_line: str, offset: int) -> None:

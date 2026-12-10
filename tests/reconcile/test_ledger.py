@@ -16,6 +16,7 @@ from dataclasses import replace
 import pytest
 
 from boslexicon.reconcile.ledger import (
+    LEDGER_FILENAME,
     Counts,
     Failure,
     Instance,
@@ -32,6 +33,7 @@ from boslexicon.reconcile.ledger import (
     record_splice,
     record_success,
     set_entry_ids,
+    set_entry_ids_many,
 )
 
 FLAG = "UNCERTAIN"
@@ -945,3 +947,34 @@ def test_set_entry_ids_updates_only_the_matching_row(tmp_path) -> None:
     assert rows[0].entry_ids == ("048274", "000465")
     assert rows[1] == other
     assert not list(tmp_path.glob(".*.tmp"))
+
+
+def test_set_entry_ids_many_updates_each_row_in_one_save(tmp_path) -> None:
+    untouched = _failure(INSTANCE_C)
+    _save_ledger(
+        tmp_path, [_failure(INSTANCE_A), _failure(INSTANCE_B), untouched]
+    )
+
+    changed = set_entry_ids_many(
+        tmp_path,
+        {INSTANCE_A: ["048274"], INSTANCE_B: ["000465", "048274"]},
+    )
+
+    rows = _load_ledger(tmp_path)
+    assert changed == 2
+    assert rows[0].entry_ids == ("048274",)
+    assert rows[1].entry_ids == ("000465", "048274")
+    assert rows[2] == untouched
+    assert not list(tmp_path.glob(".*.tmp"))
+
+
+def test_set_entry_ids_many_does_not_rewrite_when_nothing_changes(tmp_path) -> None:
+    _save_ledger(tmp_path, [_failure(INSTANCE_A)])
+    before = (tmp_path / LEDGER_FILENAME).read_bytes()
+    stat = (tmp_path / LEDGER_FILENAME).stat().st_mtime_ns
+
+    assert set_entry_ids_many(tmp_path, {}) == 0
+    assert set_entry_ids_many(tmp_path, {INSTANCE_A: []}) == 0
+
+    assert (tmp_path / LEDGER_FILENAME).read_bytes() == before
+    assert (tmp_path / LEDGER_FILENAME).stat().st_mtime_ns == stat

@@ -11,13 +11,15 @@ from rich.table import Table
 
 import boslexicon
 
-from ..reconcile.lock import LockHeld
+from ..reconcile.lock import LockHeld, acquire
 from ..reconcile.resolve import (
     FLAGS,
     default_data_file,
     default_state_dir,
     run_resolve,
 )
+from ..services.bt_parser import BTEntryParser
+from ..services.entry_backfill import EntryBackfill
 from ..settings import Settings
 from .review_app import run_review
 from .utils import console, print_error, print_info
@@ -250,3 +252,43 @@ def review(
     except LockHeld as exc:
         print_error(str(exc))
         sys.exit(1)
+
+
+@reconcile.command("link-entries")
+@click.argument("flag", type=click.Choice(FLAGS))
+@click.option(
+    "--data-file",
+    type=click.Path(exists=True, dir_okay=False, path_type=Path),
+    default=str(default_data_file()),
+    show_default=True,
+    help="Accepted for symmetry with the other commands; not read.",
+)
+@click.option(
+    "--state-dir",
+    type=click.Path(file_okay=False, path_type=Path),
+    default=str(default_state_dir()),
+    show_default=True,
+    help="Where ledger.json, run.json, and reconcile.lock live.",
+)
+@click.pass_context
+def link_entries(
+    ctx: click.Context,
+    flag: str,
+    data_file: Path,  # noqa: ARG001
+    state_dir: Path,
+) -> None:
+    """
+    Fill in the entry ids of FLAG's ledger rows that have none, from the
+    cached entry pages. Never opens the network.
+    """
+    backfill = EntryBackfill(
+        BTEntryParser(), cache_dir=ctx.obj["cache_dir"], state_dir=state_dir
+    )
+    try:
+        with acquire(state_dir):
+            total = backfill.unlinked(flag)
+            linked = backfill.run(flag)
+    except LockHeld as exc:
+        print_error(str(exc))
+        sys.exit(1)
+    console.print(f"linked {linked} of {total} rows")
