@@ -295,3 +295,16 @@ def test_navigation_048274() -> None:
     entry = parse("048274")
     assert entry.previous == BTEntryRef(entry_id="048273", headword=None)
     assert entry.next == BTEntryRef(entry_id="048275", headword=None)
+
+
+def test_regions_none_when_missing_053802() -> None:
+    entry = parse("053802")
+    assert entry.regions is None
+
+
+def test_regions_present_000465() -> None:
+    regions = parse("000465").regions
+    assert regions is not None
+    assert regions.preview
+    assert regions.examples
+    assert regions.search

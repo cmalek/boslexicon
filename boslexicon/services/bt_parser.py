@@ -6,6 +6,8 @@ The parser takes page text and an entry id and does no I/O.
 
 from __future__ import annotations
 
+import json
+import re
 from collections.abc import Callable
 
 from lxml import etree, html
@@ -20,6 +22,7 @@ from ..models.bt_entry import (
     BTInformation,
     BTInline,
     BTLink,
+    BTRegions,
     BTSense,
     BTVariant,
     BTWordCategory,
@@ -37,6 +40,128 @@ PLAIN_TAGS: frozenset[str] = frozenset({"b", "i", "u", "sup", "sub", "br", "em",
 
 #: Characters that make a loose text run a mere separator between items.
 _SEPARATORS = frozenset(":;,. ")
+
+
+class MissingRegionError(ValueError):
+    """A region of the page's script payload or example markup is missing."""
+
+
+#: Where the ``window.__NUXT__`` SSR-state script starts, and the tag
+#: it is embedded in.
+_NUXT_MARKER = "window.__NUXT__"
+_SCRIPT_CLOSE = "</script>"
+
+#: The two JS object keys read out of that script. Quoted from the
+#: spike note's Step 5.
+_BODY_MARKER = 'body:"'
+_SEARCH_MARKER = 'search:"'
+
+#: The rendered-DOM marker for one example citation. Quoted from the
+#: spike note's Step 5.
+_EXAMPLE_OPEN = '<li class="btd--entry-sense-example">'
+
+_LI_OPEN_RE = re.compile(r"<li\b", re.IGNORECASE)
+_LI_CLOSE_RE = re.compile(r"</li\s*>", re.IGNORECASE)
+
+
+def _extract_js_string(script: str, value_start: int) -> str:
+    """
+    The raw (still-escaped) text of a JS double-quoted string literal
+    whose content starts at `value_start`, up to its closing quote.
+
+    Raises:
+        MissingRegionError: The string is never closed before `script`
+            ends.
+
+    """
+    i = value_start
+    length = len(script)
+    while i < length:
+        ch = script[i]
+        if ch == "\\":
+            i += 2
+            continue
+        if ch == '"':
+            return script[value_start:i]
+        i += 1
+    msg = "Unterminated string literal in the window.__NUXT__ payload."
+    raise MissingRegionError(msg)
+
+
+def _decode_js_string(raw: str) -> str:
+    """
+    Turn a JS double-quoted string literal's raw (still-escaped) inner
+    text into real text.
+
+    JS escapes this payload actually uses (``\\uXXXX``, ``\\"``,
+    ``\\n``, ``\\\\``) are also valid JSON escapes, so re-quoting and
+    decoding as JSON is exact.
+    """
+    return json.loads(f'"{raw}"')
+
+
+def _nuxt_script(document: str) -> str:
+    """The ``<script>`` tag's content starting at ``window.__NUXT__``."""
+    start = document.find(_NUXT_MARKER)
+    if start == -1:
+        msg = "No window.__NUXT__ payload in the document."
+        raise MissingRegionError(msg)
+    end = document.find(_SCRIPT_CLOSE, start)
+    if end == -1:
+        end = len(document)
+    return document[start:end]
+
+
+def _first_js_value(script: str, marker: str) -> str:
+    """The decoded value of the first ``marker`` key in `script`."""
+    at = script.find(marker)
+    if at == -1:
+        msg = f"No {marker!r} marker in the window.__NUXT__ payload."
+        raise MissingRegionError(msg)
+    raw = _extract_js_string(script, at + len(marker))
+    return _decode_js_string(raw)
+
+
+def _examples_region(document: str) -> str:
+    """
+    Every ``btd--entry-sense-example`` element's raw HTML, in document
+    order, joined by a newline.
+
+    A nested ``<li>`` (a reference, inside one example) is tracked by
+    depth, so an example's own closing ``</li>`` is found even when a
+    nested ``<li>...</li>`` closes first.
+
+    Raises:
+        MissingRegionError: No such element is in `document`, or one is
+            never closed.
+
+    """
+    pieces: list[str] = []
+    search_from = 0
+    while True:
+        start = document.find(_EXAMPLE_OPEN, search_from)
+        if start == -1:
+            break
+        pos = start + len(_EXAMPLE_OPEN)
+        depth = 1
+        while depth > 0:
+            next_open = _LI_OPEN_RE.search(document, pos)
+            next_close = _LI_CLOSE_RE.search(document, pos)
+            if next_close is None:
+                msg = "An examples <li> is never closed."
+                raise MissingRegionError(msg)
+            if next_open is not None and next_open.start() < next_close.start():
+                depth += 1
+                pos = next_open.end()
+            else:
+                depth -= 1
+                pos = next_close.end()
+        pieces.append(document[start:pos])
+        search_from = pos
+    if not pieces:
+        msg = "No btd--entry-sense-example elements in the document."
+        raise MissingRegionError(msg)
+    return "\n".join(pieces)
 
 
 class BTParseError(ValueError):
@@ -427,6 +552,28 @@ class BTEntryParser:
 
     """
 
+    def regions(self, document: str) -> BTRegions | None:
+        """
+        Read the preview, examples and search text `resolve` compares.
+
+        Needs no headword or body, so minimal test pages work.
+
+        Args:
+            document: The page text.
+
+        Returns:
+            The three regions, or ``None`` when the page lacks one.
+
+        """
+        try:
+            script = _nuxt_script(document)
+            preview = _first_js_value(script, _BODY_MARKER)
+            search = _first_js_value(script, _SEARCH_MARKER)
+            examples = _examples_region(document)
+        except MissingRegionError:
+            return None
+        return BTRegions(preview=preview, examples=examples, search=search)
+
     def parse(self, document: str, entry_id: str) -> BTEntry:
         """
         Parse one entry page.
@@ -447,5 +594,6 @@ class BTEntryParser:
         except (etree.ParserError, etree.XMLSyntaxError, ValueError) as exc:
             msg = f"entry {entry_id}: not an HTML page"
             raise BTParseError(msg) from exc
-        return _PageParser(root, entry_id).parse()
+        entry = _PageParser(root, entry_id).parse()
+        return entry.model_copy(update={"regions": self.regions(document)})
 
