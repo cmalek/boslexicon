@@ -146,7 +146,9 @@ class EntryProvider:
         problem = PROBLEM_UNREADABLE if unreadable else PROBLEM_NOT_CACHED
         return EntryView((), (), problem)
 
-    def lookup(self, failure: Failure, headword: str) -> EntryView:
+    def lookup(
+        self, failure: Failure, headword: str, key: str | None = None
+    ) -> EntryView:
         """
         Find the entries for `headword`, record them on the row, show them.
 
@@ -156,7 +158,9 @@ class EntryProvider:
 
         Args:
             failure: The ledger row to update.
-            headword: The headword token to search for.
+            headword: The query: the raw line's own bold headword, or its
+                record key.
+            key: The raw line's record key, also accepted as a match.
 
         Side Effects:
             Sends a search and caches fetched pages; when ids are found,
@@ -173,7 +177,7 @@ class EntryProvider:
 
         """
         try:
-            ids = self._lookup.find(headword)
+            ids = self._lookup.find(headword, key=key)
         except Exception:  # noqa: BLE001
             # Deliberately broad: besides LookupFailed, find() can let
             # OSError (cache write) or UnicodeDecodeError escape, and an

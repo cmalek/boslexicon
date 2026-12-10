@@ -10,6 +10,7 @@ click, and it never edits the data file.
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -42,6 +43,46 @@ def opening_token(raw_line: str) -> str:
     """
     at = raw_line.find("@")
     return raw_line[:at] if at != -1 else raw_line
+
+
+#: The first bold span of a raw line's content, the line's own headword.
+_BOLD_SPAN = re.compile(r"<B>(.*?)</B>")
+
+#: Any markup tag inside the bold span.
+_TAG = re.compile(r"<[^>]*>")
+
+#: Where a bold span's first headword ends: the first comma, semicolon,
+#: colon or full stop (``weorþian, wurþian``, ``mæsse : I``, ``wiþ. I``).
+_HEADWORD_END = re.compile(r"[,;:.]")
+
+
+def line_headword(raw_line: str) -> str:
+    """
+    Return the headword a raw line spells for itself, for the site search.
+
+    A line reads ``key@<B>headword,</B> ...``. The key is ASCII
+    (``aefdyne``); the bold headword keeps the letters the site uses
+    (``æf-dȳne``), so it is the better search query.
+
+    Args:
+        raw_line: One ledger row's whole raw line.
+
+    Returns:
+        The first ``<B>...</B>`` span after the first ``@``, with tags and
+        square brackets removed, cut at its first ``,``, ``;``, ``:`` or
+        ``.``, and stripped. :func:`opening_token` when the line has no
+        ``@``, no bold span, or an empty one.
+
+    """
+    key = opening_token(raw_line)
+    if key == raw_line:
+        return key
+    match = _BOLD_SPAN.search(raw_line, len(key))
+    if match is None:
+        return key
+    text = _TAG.sub("", match.group(1)).replace("[", "").replace("]", "")
+    headword = _HEADWORD_END.split(text, maxsplit=1)[0].strip()
+    return headword or key
 
 
 def line_number(data_file: Path, raw_line: str) -> int | None:
@@ -239,8 +280,10 @@ class ReviewStep:
         failures: The ledger rows this window covers that are not skipped.
         window: The slice of the raw line to show and edit.
         snippet: The text of ``window``, exactly ``raw_line[start:end]``.
-        headword: The raw line's text before its first ``@``, or the whole
-            line when it has none.
+        headword: The raw line's text before its first ``@`` (its record
+            key), or the whole line when it has none.
+        lookup_word: The query ``F5`` sends: :func:`line_headword` of the
+            raw line, which falls back to ``headword``.
         line_number: The 1-based line of the raw line in the data file, or
             ``None`` when the line is missing or occurs twice.
         position: The 1-based index of this step among the line's steps.
@@ -257,6 +300,8 @@ class ReviewStep:
     snippet: str
     #: The raw line's text before its first ``@``.
     headword: str
+    #: The query ``F5`` sends: the line's own bold headword, or the key.
+    lookup_word: str
     #: The 1-based line of the raw line in the data file, if unique.
     line_number: int | None
     #: The 1-based index of this step among the line's steps.
@@ -613,6 +658,7 @@ class ReviewSession:
             window=window,
             snippet=line[window.start : window.end],
             headword=opening_token(line),
+            lookup_word=line_headword(line),
             line_number=self._lines.number(line),
             position=index + 1,
             line_flags=count,

@@ -140,6 +140,17 @@ class TestMatchingEntryUrls:
         urls = matching_entry_urls(document, WORDS)
         assert urls == [entry_url(7)]
 
+    def test_also_keep_admits_a_result_whose_text_lacks_the_words(self):
+        # A headword search's result text is the entry body, which need not
+        # hold the headword; ``also_keep`` admits a result on its own fields.
+        document = _read_fixture("search.html")
+        urls = matching_entry_urls(
+            document,
+            ["no-such-word"],
+            also_keep=lambda item: item.get("orthographic") == "on-sittan",
+        )
+        assert urls == [entry_url(56643)]
+
     def test_entry_url_is_the_id_zero_padded_to_six_digits(self):
         assert entry_url(465) == SPIKE_ENTRY_URL
         assert entry_url(7) == "https://bosworthtoller.com/000007"

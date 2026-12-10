@@ -403,20 +403,24 @@ class ReviewApp(App[None], inherit_bindings=False):
         self._busy = LOOKING_UP
         self._show_header()
         self._set_status(LOOKING_UP)
-        work = partial(self._lookup_thread, self._step.failures[0], self._step.headword)
+        step = self._step
+        work = partial(
+            self._lookup_thread, step.failures[0], step.lookup_word, step.headword
+        )
         self.run_worker(work, thread=True, group="lookup", exit_on_error=False)
 
-    def _lookup_thread(self, failure: Failure, headword: str) -> None:
+    def _lookup_thread(self, failure: Failure, headword: str, key: str) -> None:
         """
         Run the provider's lookup and hand the result to the app thread.
 
         Args:
             failure: The row to look up.
-            headword: The headword token to search for.
+            headword: The query: the line's own bold headword, or its key.
+            key: The line's record key, also accepted as a match.
 
         """
         try:
-            view = self._entries.lookup(failure, headword)
+            view = self._entries.lookup(failure, headword, key)
         except Exception as exc:  # noqa: BLE001
             # Deliberately broad: an error escaping a worker thread would
             # leave the lookup marked as running for the rest of the session.

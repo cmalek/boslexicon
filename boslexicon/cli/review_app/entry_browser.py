@@ -44,7 +44,9 @@ class EntryProviderLike(Protocol):
         """
         ...  # pragma: no cover
 
-    def lookup(self, failure: Failure, headword: str) -> EntryView:
+    def lookup(
+        self, failure: Failure, headword: str, key: str | None = None
+    ) -> EntryView:
         """
         Look the row's entry up by headword; may go online and block.
 
@@ -54,7 +56,8 @@ class EntryProviderLike(Protocol):
 
         Args:
             failure: The ledger row on show.
-            headword: The headword token to search for.
+            headword: The query: the line's own bold headword, or its key.
+            key: The line's record key, also accepted as a match.
 
         Returns:
             The entries found.

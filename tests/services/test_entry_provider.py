@@ -30,9 +30,11 @@ class _FakeLookup:
         self.ids = ids or []
         self.error = error
         self.calls: list[str] = []
+        self.keys: list[str | None] = []
 
-    def find(self, headword_token: str) -> list[str]:
+    def find(self, headword_token: str, *, key: str | None = None) -> list[str]:
         self.calls.append(headword_token)
+        self.keys.append(key)
         if self.error is not None:
             raise self.error
         return self.ids
@@ -173,6 +175,16 @@ def test_lookup_writes_the_ids_and_returns_the_entry(tmp_path):
     assert view.problem is None
     (stored,) = failures_for(tmp_path / "state", FLAG)
     assert stored.entry_ids == ("048274",)
+
+
+def test_lookup_passes_the_record_key_to_find(tmp_path):
+    fake = _FakeLookup(["048274"])
+    provider, _ = _provider(tmp_path, fake, pages=("048274",))
+    row = _row()
+    append_failure(tmp_path / "state", row)
+    provider.lookup(row, "æf-dȳne", key="aefdyne")
+    assert fake.calls == ["æf-dȳne"]
+    assert fake.keys == ["aefdyne"]
 
 
 def test_lookup_with_no_result_writes_nothing(tmp_path):

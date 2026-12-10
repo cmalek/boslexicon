@@ -10,7 +10,7 @@ import pytest
 
 from boslexicon.reconcile import ledger
 from boslexicon.reconcile.ledger import Failure, _save_ledger, failures_for
-from boslexicon.services.review_session import ReviewSession
+from boslexicon.services.review_session import ReviewSession, line_headword
 
 FLAG = "UNCERTAIN"
 _WORDS = "lorem ipsum dolor sit amet consectetur adipiscing elit sed do "
@@ -225,6 +225,34 @@ def test_headword_is_whole_line_without_an_at_sign(tmp_path: Path) -> None:
     step = session.current
     assert step is not None
     assert step.headword == raw
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ("aefdyne@<B>æf-dȳne,</B> es; <I>m.</I> text@æf-dyne", "æf-dȳne"),
+        ("cwithan@<B>cwīþan.</B> <I>Add:</I> <B>I.</B> text", "cwīþan"),
+        ("maesse@<B>mæsse : I</B> text", "mæsse"),
+        ("sprott@<B>sprot[t]</B> text", "sprott"),
+        ("abelgan@<B>ā-belgan..</B> text", "ā-belgan"),
+        ("weorthian@<B>weorþian, wurþian</B> text", "weorþian"),
+        ("x@<B><I>Ǣ</I>r-ildo;</B> text", "Ǣr-ildo"),
+        ("plain@no bold here", "plain"),
+        ("empty@<B>,</B> text", "empty"),
+        ("no at sign <B>bold</B>", "no at sign <B>bold</B>"),
+    ],
+)
+def test_line_headword_is_the_first_bold_span_or_the_key(raw, expected) -> None:
+    assert line_headword(raw) == expected
+
+
+def test_step_carries_the_line_headword_for_lookup(tmp_path: Path) -> None:
+    raw = "aefdyne@<B>æf-dȳne,</B> " + _line("x", [300])[2:]
+    session = _session(tmp_path, [raw], [_row(raw, raw.index(FLAG))])
+    step = session.current
+    assert step is not None
+    assert step.headword == "aefdyne"
+    assert step.lookup_word == "æf-dȳne"
 
 
 def test_cursor_line_is_preferred_for_the_next_step(tmp_path: Path) -> None:

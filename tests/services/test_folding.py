@@ -14,3 +14,21 @@ def test_fold_text_and_fold_headword() -> None:
     assert folding.fold_headword("ge-hende") == folding.fold_headword("Gehende")
     assert folding.fold_headword("a - b") == "ab"
     assert fetch.ETH_THORN_FOLD is folding.ETH_THORN_FOLD
+
+
+def test_fold_headword_ascii_spells_ae_th_and_oe_as_record_keys_do() -> None:
+    ascii_fold = folding.fold_headword_ascii
+    assert ascii_fold("æf-dȳne") == ascii_fold("aefdyne") == "aefdyne"
+    assert ascii_fold("cwīðan") == ascii_fold("cwithan") == "cwithan"
+    assert ascii_fold("fæþm") == ascii_fold("faethm") == "faethm"
+    assert ascii_fold("Ǣr-ildo") == "aerildo"
+    assert ascii_fold("Þing") == "thing"
+    assert ascii_fold("Sunnan-dœg") == "sunnandoeg"
+    assert ascii_fold("ge-hende") == ascii_fold("gehende") == "gehende"
+    # Optional letters, doubt marks and quotes in a headword are dropped.
+    assert ascii_fold("andet(t)ing") == "andetting"
+    assert ascii_fold("sprot[t]") == "sprott"
+    assert ascii_fold("and-sacu (?)") == "andsacu"
+    assert ascii_fold("'feallend-lic") == "feallendlic"
+    # The older fold is unchanged.
+    assert folding.fold_headword("æf-dȳne") == "æfdyne"

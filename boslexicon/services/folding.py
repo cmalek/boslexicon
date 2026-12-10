@@ -1,10 +1,12 @@
 """
 Text folds for comparing Old English spellings.
 
-Two folds, because they answer different questions. :func:`fold_headword`
+Three folds, because they answer different questions. :func:`fold_headword`
 ignores hyphens and spaces, so ``ge-hende`` equals ``gehende``.
 :func:`fold_text` keeps them, so matching query words against sense text
-never glues words together across a word boundary. This module imports
+never glues words together across a word boundary.
+:func:`fold_headword_ascii` also spells ``æ``, ``þ`` and ``œ`` the way the
+data file's ASCII record keys do, so ``aefdyne`` equals ``æf-dȳne``. This module imports
 nothing from :mod:`boslexicon.reconcile`, so that package can import it.
 """
 
@@ -15,6 +17,16 @@ import unicodedata
 #: Folds ``ð``, ``Ð``, ``þ``, and ``Þ`` to one character, so the site is
 #: treated as matching either one. No other letter is folded by this table.
 ETH_THORN_FOLD = str.maketrans({"ð": "þ", "Ð": "þ", "þ": "þ", "Þ": "þ"})
+
+#: Spells the letters of a folded headword the way the data file's ASCII
+#: record keys do (``æ`` as ``ae``, ``þ`` as ``th``, ``œ`` as ``oe``), and
+#: drops the marks a headword may carry around optional letters or doubt:
+#: ``(``, ``)``, ``[``, ``]``, ``?``, ``=`` and ``'``. Applied after
+#: :func:`fold_headword`, which has already lowercased the text, removed
+#: accents (``ǣ`` becomes ``æ``) and read ``ð`` as ``þ``.
+ASCII_KEY_FOLD = str.maketrans(
+    {"æ": "ae", "þ": "th", "œ": "oe"} | dict.fromkeys("()[]?='")
+)
 
 
 def fold_text(text: str) -> str:
@@ -47,3 +59,21 @@ def fold_headword(text: str) -> str:
 
     """
     return fold_text(text).replace("-", "").replace(" ", "")
+
+
+def fold_headword_ascii(text: str) -> str:
+    """
+    Fold a headword or a record key so the two spellings compare equal.
+
+    Record keys are ASCII (``aefdyne`` for ``æf-dȳne``, ``cwithan`` for
+    ``cwīðan``); site headwords keep ``æ``, ``þ`` and ``ð``.
+
+    Args:
+        text: A headword, a record key, or a search token.
+
+    Returns:
+        :func:`fold_headword` of `text` translated by
+        :data:`ASCII_KEY_FOLD`.
+
+    """
+    return fold_headword(text).translate(ASCII_KEY_FOLD)

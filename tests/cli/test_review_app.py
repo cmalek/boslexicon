@@ -114,13 +114,20 @@ class FakeEntries:
         self.gate = gate
         self.rows: list[Failure] = []
         self.lookups: list[str] = []
+        self.keys: list[str | None] = []
 
     def for_row(self, failure: Failure) -> EntryView:
         self.rows.append(failure)
         return self.view
 
-    def lookup(self, failure: Failure, headword: str) -> EntryView:  # noqa: ARG002
+    def lookup(
+        self,
+        failure: Failure,  # noqa: ARG002
+        headword: str,
+        key: str | None = None,
+    ) -> EntryView:
         self.lookups.append(headword)
+        self.keys.append(key)
         if self.gate is not None:
             self.gate.wait(10)
         return self.found
@@ -701,7 +708,12 @@ class BrokenEntries(FakeEntries):
         super().__init__(view, found=_view(_entry("000009", "alpha")))
         self.fail = True
 
-    def lookup(self, failure: Failure, headword: str) -> EntryView:  # noqa: ARG002
+    def lookup(
+        self,
+        failure: Failure,  # noqa: ARG002
+        headword: str,
+        key: str | None = None,  # noqa: ARG002
+    ) -> EntryView:
         self.lookups.append(headword)
         if self.fail:
             self.fail = False
@@ -735,11 +747,25 @@ def test_a_lookup_error_is_reported_and_f5_works_again(tmp_path) -> None:
     assert "000009" in title
 
 
+def test_f5_searches_the_line_headword_and_accepts_the_key(tmp_path) -> None:
+    raw = "aefdyne@<B>æf-dȳne,</B> " + _line("x", [700])[2:]
+    session = _session(tmp_path, [raw], [_row(raw, raw.index(FLAG))])
+    entries = FakeEntries(found=_view(_entry("000009", "æf-dȳne")))
+
+    async def scenario(pilot, app):
+        await pilot.press("f5")
+        await _settle(pilot, app)
+
+    _run(session, scenario, entries)
+    assert entries.lookups == ["æf-dȳne"]
+    assert entries.keys == ["aefdyne"]
+
+
 def test_an_oserror_from_lookup_is_reported(tmp_path) -> None:
     session = _two_lines(tmp_path)
 
     class DiskFull(FakeEntries):
-        def lookup(self, failure, headword):  # noqa: ARG002
+        def lookup(self, failure, headword, key=None):  # noqa: ARG002
             msg = "disk full"
             raise OSError(msg)
 

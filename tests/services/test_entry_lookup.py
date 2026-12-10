@@ -7,7 +7,13 @@ from pathlib import Path
 
 import pytest
 
-from boslexicon.reconcile.fetch import FetchError, Response, Timeout, entry_url
+from boslexicon.reconcile.fetch import (
+    FetchError,
+    Response,
+    Timeout,
+    entry_url,
+    search_url,
+)
 from boslexicon.services.bt_parser import BTEntryParser
 from boslexicon.services.entry_lookup import EntryLookup, LookupFailed
 
@@ -22,11 +28,20 @@ def _search_response(entries: list[dict]) -> bytes:
 class _Transport:
     """Serves the fixture pages for any entry GET and a canned search body."""
 
-    def __init__(self, result_ids: list[int], text: str = "gehende"):
+    def __init__(
+        self,
+        result_ids: list[int],
+        text: str = "gehende",
+        pages: dict[str, bytes] | None = None,
+        orthographic: str | None = None,
+    ):
         self.calls: list[tuple[str, str]] = []
-        self._body = _search_response(
-            [{"id": rid, "search": text} for rid in result_ids]
-        )
+        self._pages = pages or {}
+        items: list[dict] = [{"id": rid, "search": text} for rid in result_ids]
+        if orthographic is not None:
+            for item in items:
+                item["orthographic"] = orthographic
+        self._body = _search_response(items)
 
     def __call__(
         self, method: str, url: str, _headers: dict[str, str], _timeout: Timeout
@@ -35,6 +50,8 @@ class _Transport:
         if method == "POST":
             return Response(200, self._body)
         name = url.rsplit("/", 1)[-1]
+        if name in self._pages:
+            return Response(200, self._pages[name])
         return Response(200, (FIXTURES / f"{name}.html").read_bytes())
 
 
@@ -67,3 +84,46 @@ def test_find_raises_lookup_failed_on_fetch_error(tmp_path: Path) -> None:
 
     with pytest.raises(LookupFailed):
         _lookup(tmp_path, broken).find("gehende")
+
+
+def _renamed_page(headword: str) -> bytes:
+    """The ``ge-hende`` fixture page with its headword spelled `headword`."""
+    page = (FIXTURES / "048274.html").read_text(encoding="utf-8")
+    return page.replace("ge-hende", headword).encode("utf-8")
+
+
+def test_find_matches_an_ascii_ae_key_against_an_ae_headword(tmp_path: Path) -> None:
+    # 000465's headword is "æfter-genga"; record keys spell it "aeftergenga".
+    # The result's body text does not contain the key, but its headword
+    # (``orthographic``) folds equal to it, so the page is fetched.
+    transport = _Transport([465], text="body text", orthographic="æfter-genga")
+    assert _lookup(tmp_path, transport).find("aeftergenga") == ["000465"]
+
+
+def test_find_matches_an_ascii_th_key_against_an_eth_headword(tmp_path: Path) -> None:
+    transport = _Transport(
+        [48274],
+        text="body text",
+        pages={"048274": _renamed_page("cwīðan")},
+        orthographic="cwíðan",
+    )
+    assert _lookup(tmp_path, transport).find("cwithan") == ["048274"]
+
+
+def test_find_skips_results_whose_headword_does_not_match(tmp_path: Path) -> None:
+    transport = _Transport([48274], text="body text", orthographic="ge-hende")
+    assert _lookup(tmp_path, transport).find("aeftergenga") == []
+    assert [call for call in transport.calls if call[0] == "GET"] == []
+
+
+def test_find_sends_the_query_with_acutes_and_accepts_the_key(tmp_path: Path) -> None:
+    # The query is the line's own <B> headword; a page whose headword
+    # folds equal to either the query or the record key is kept.
+    transport = _Transport(
+        [48274],
+        text="body text",
+        pages={"048274": _renamed_page("fæþm")},
+        orthographic="fæþm",
+    )
+    assert _lookup(tmp_path, transport).find("fǣðme", key="faethm") == ["048274"]
+    assert transport.calls[0] == ("POST", search_url(["fǽðme"], "headword"))

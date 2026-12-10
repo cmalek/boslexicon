@@ -140,15 +140,28 @@ def contains_all_words(folded_text: str, words: Sequence[str]) -> bool:
     return all(fold_eth_thorn(word) in folded_text for word in words)
 
 
-def matching_entry_urls(document: str, words: Sequence[str]) -> list[str]:
+#: Decides from one search result's JSON object whether to keep it even
+#: though its ``search`` text lacks a query word.
+ResultFilter = Callable[[dict], bool]
+
+
+def matching_entry_urls(
+    document: str, words: Sequence[str], *, also_keep: ResultFilter | None = None
+) -> list[str]:
     """
     Every entry URL in a search-results `document` whose own ``search``
-    text contains every word in `words`.
+    text contains every word in `words`, or that `also_keep` accepts.
 
     Args:
         document: The advanced-search endpoint's JSON response body,
             as text: a Laravel-style paginator with a ``data`` array.
         words: The query words, as literal substrings to look for.
+
+    Keyword Args:
+        also_keep: Called with each result whose text lacks a word; a
+            ``True`` answer keeps the result. A headword search uses it,
+            because a result's ``search`` text is the entry body, which
+            need not contain the headword.
 
     Returns:
         One URL per matching result, in the order ``data`` lists them.
@@ -163,7 +176,9 @@ def matching_entry_urls(document: str, words: Sequence[str]) -> list[str]:
     urls: list[str] = []
     for item in payload.get("data", []):
         folded_text = fold_eth_thorn(item.get("search") or "")
-        if contains_all_words(folded_text, words):
+        if contains_all_words(folded_text, words) or (
+            also_keep is not None and also_keep(item)
+        ):
             urls.append(entry_url(item["id"]))
     return urls
 
@@ -306,6 +321,7 @@ def fetch_entries(
     user_agent: str,
     transport: Transport,
     sleep: Sleep = time.sleep,
+    also_keep: ResultFilter | None = None,
 ) -> list[EntryPage]:
     """
     Search for `words` in `field`, then fetch (or load from cache) every
@@ -319,10 +335,9 @@ def fetch_entries(
         wait_seconds: Seconds to sleep after every request `transport`
             makes, including each entry page.
         user_agent: Sent as the ``User-Agent`` header on every request.
-        transport: Makes the actual HTTP call. No network of its own in
-            tests.
-        sleep: Called after every request `transport` makes. Defaults
-            to :func:`time.sleep`; tests pass a no-op.
+        transport: Makes the actual HTTP call; tests pass a fake.
+        sleep: Called after every request; defaults to :func:`time.sleep`.
+        also_keep: Passed to :func:`matching_entry_urls`.
 
     Side Effects:
         Creates `cache_dir` if it does not exist. Writes a fetched
@@ -346,25 +361,40 @@ def fetch_entries(
     search_body = _request(transport, "POST", endpoint, headers, wait_seconds, sleep)
     try:
         document = search_body.decode("utf-8")
-        urls = matching_entry_urls(document, words)
+        urls = matching_entry_urls(document, words, also_keep=also_keep)
     except (UnicodeDecodeError, json.JSONDecodeError, KeyError) as exc:
         msg = f"POST {endpoint} returned a 200 body that is not the expected JSON."
         raise FetchError(msg) from exc
 
     directory = resolve_cache_dir(cache_dir)
 
-    pages: list[EntryPage] = []
-    for url in urls:
-        cache_file = _cache_path(directory, url)
-        if (
-            cache_file.is_file()
-            and cache_file.stat().st_size > _CACHE_HIT_MIN_BYTES
-        ):
-            page_text = cache_file.read_text(encoding="utf-8")
-        else:
-            page_body = _request(transport, "GET", url, headers, wait_seconds, sleep)
-            page_text = page_body.decode("utf-8")
-            directory.mkdir(parents=True, exist_ok=True)
-            cache_file.write_text(page_text, encoding="utf-8")
-        pages.append(EntryPage(url=url, document=page_text))
-    return pages
+    def get(url: str) -> bytes:
+        return _request(transport, "GET", url, headers, wait_seconds, sleep)
+
+    return [EntryPage(url, _load_page(directory, url, get)) for url in urls]
+
+
+def _load_page(directory: Path, url: str, get: Callable[[str], bytes]) -> str:
+    """
+    Read an entry page from the cache, or fetch it and cache it.
+
+    Args:
+        directory: The resolved cache directory.
+        url: The entry page's URL.
+        get: Requests a URL and returns the response body.
+
+    Side Effects:
+        On a cache miss, creates `directory` if needed and writes the page
+        to its cache file, overwriting a smaller, stale file.
+
+    Returns:
+        The page text.
+
+    """
+    cache_file = _cache_path(directory, url)
+    if cache_file.is_file() and cache_file.stat().st_size > _CACHE_HIT_MIN_BYTES:
+        return cache_file.read_text(encoding="utf-8")
+    page_text = get(url).decode("utf-8")
+    directory.mkdir(parents=True, exist_ok=True)
+    cache_file.write_text(page_text, encoding="utf-8")
+    return page_text
