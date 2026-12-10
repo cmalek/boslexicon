@@ -27,7 +27,7 @@ The site's entry id is the six-digit number in the entry URL, such as ``001107``
 2. The parser reads a page and does nothing else
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-The parser is a service class in ``boslexicon.services``. It takes the text of one entry page and returns a ``BTEntry``. It opens no network connection and no file. The fetch and cache code stays where it is and hands the parser a string.
+The parser is a service class in ``boslexicon.services``. It takes the text of one entry page and returns a ``BTEntry``. ``BTEntryParser`` is a thin facade over three readers in the same package: ``MetadataReader`` (header, grammar, etymology, cross references, information, navigation), ``SenseReader`` (the sense tree) and ``RegionReader`` (the three ``resolve`` regions). Shared markup helpers and the mapped and ignored class lists are in ``bt_markup``. It opens no network connection and no file. The fetch and cache code stays where it is and hands the parser a string.
 
 The parser uses ``lxml.html`` and XPath on the ``btd--entry-*`` classes. ``lxml`` is a new core dependency, added with ``uv add lxml``. Every entry body begins with a stray ``<?xml version="1.0"?>`` processing instruction, and ``lxml.html`` accepts it. This was checked on 9 December 2026: all 494 cached pages parse with lxml 6.2.1, and one XPath on the sense class finds 3,955 senses, the same count as a class survey.
 
