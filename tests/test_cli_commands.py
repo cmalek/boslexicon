@@ -9,6 +9,7 @@ import json
 import os
 
 from boslexicon.cli.cli import cli
+from boslexicon.cli.review_app.app import ReviewApp
 from boslexicon.reconcile.lock import LOCK_FILENAME, acquire
 
 
@@ -185,11 +186,6 @@ class TestReviewCommand:
         self, runner, tmp_path, monkeypatch
     ):
         """A held reconcile lock stops review before the app ever runs."""
-        import os
-
-        from boslexicon.cli.review_app.app import ReviewApp
-        from boslexicon.reconcile.lock import LOCK_FILENAME, acquire
-
         cli_module = importlib.import_module("boslexicon.cli.cli")
         data_file = tmp_path / "oe_bt.txt"
         data_file.write_text("alpha UNCERTAIN omega\n", encoding="utf-8")
@@ -197,7 +193,7 @@ class TestReviewCommand:
         app_runs: list[bool] = []
         errors: list[str] = []
 
-        monkeypatch.setattr(ReviewApp, "run", lambda self: app_runs.append(True))
+        monkeypatch.setattr(ReviewApp, "run", lambda _self: app_runs.append(True))
         monkeypatch.setattr(cli_module, "print_error", errors.append)
 
         with acquire(state_dir):
@@ -243,9 +239,7 @@ class TestLinkEntriesCommand:
 
         monkeypatch.setattr(cli_module, "EntryBackfill", _Backfill)
 
-    def test_link_entries_prints_the_summary_line(
-        self, runner, tmp_path, monkeypatch
-    ):
+    def test_link_entries_prints_the_summary_line(self, runner, tmp_path, monkeypatch):
         """The service gets the cache and state dirs; one summary line prints."""
         cli_module = importlib.import_module("boslexicon.cli.cli")
         state_dir = tmp_path / "state"

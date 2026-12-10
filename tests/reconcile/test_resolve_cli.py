@@ -811,8 +811,9 @@ class TestFailuresCarryEntryIds:
         line = "alpha UNCERTAIN omega"
         bad = FakeTransport({})
 
-        def failing(method, url, headers, timeout):
-            raise FetchError("down")
+        def failing(*_args, **_kwargs):
+            msg = "down"
+            raise FetchError(msg)
 
         fetch = self._judge(tmp_path, line, failing)
         assert fetch.failure is not None

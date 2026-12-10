@@ -141,4 +141,3 @@ def test_missing_cache_dir_links_nothing(tmp_path: Path) -> None:
         BTEntryParser(), cache_dir=tmp_path / "none", state_dir=tmp_path / "state"
     )
     assert backfill.run(FLAG) == 0
-

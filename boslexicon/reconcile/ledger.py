@@ -95,6 +95,10 @@ class Failure:
 
         This is the origin pair when both origin fields are set, and
         `instance` otherwise.
+
+        Returns:
+            The origin instance of this row.
+
         """
         if self.origin_raw_line is not None and self.origin_offset is not None:
             return Instance(self.origin_raw_line, self.origin_offset)
@@ -518,10 +522,17 @@ def _record_repairs(
     Add each of `dropped`'s origins to a running `flag` run's repairs,
     and save that run, finished when `kept` accounts for the rest.
 
+    Args:
+        directory: The state directory holding ``run.json``.
+        flag: The flag the caller is working.
+        dropped: The rows removed from the ledger by this change.
+        kept: The rows still in the ledger for `flag`.
+
     Side Effects:
         Saves ``run.json`` when the run is ``running`` for `flag` and
         changed. A finished or missing run, or a run for another flag,
         is left untouched.
+
     """
     run = _load_run(directory)
     if run is None or run.status != "running" or run.flag != flag:

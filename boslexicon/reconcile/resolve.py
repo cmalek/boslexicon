@@ -394,6 +394,16 @@ def http_transport(
     A redirect is never followed here; the caller
     (:func:`~boslexicon.reconcile.fetch.fetch_entries`) decides whether
     to retry it.
+
+    Args:
+        method: The HTTP method.
+        url: The page to request.
+        headers: The request headers, including the user agent.
+        timeout: The request timeout.
+
+    Returns:
+        The response status and body.
+
     """
     # bosworthtoller.com only; never a file: or other custom scheme.
     request = urllib.request.Request(url, method=method, headers=headers)  # noqa: S310
