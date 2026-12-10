@@ -117,6 +117,27 @@ IGNORED_CLASSES: frozenset[str] = frozenset(
     }
 )
 
+#: Classes without a ``btd--`` prefix that the site uses inside parts the
+#: parser reads as text.
+_KNOWN_CLASSES: frozenset[str] = frozenset(
+    {"base", "variant", "original", "translation", "citation", "cognate"}
+    | set(_SPAN_KINDS)
+)
+
+#: Tags of the icons the site draws inside section titles.
+_ICON_TAGS: frozenset[str] = frozenset({"svg", "path"})
+
+#: Section classes that may sit in the two-column area beside the body.
+_SIDE_SECTIONS: frozenset[str] = frozenset(
+    {
+        "btd--entry-etymology",
+        "btd--entry-derived-forms",
+        "btd--entry-linked",
+        "btd--entry-grammar-box",
+        "btd--entry-grammar",
+    }
+)
+
 #: Characters that make a loose text run a mere separator between items.
 _SEPARATORS = frozenset(":;,. ")
 
@@ -490,6 +511,31 @@ class _PageParser:
             self._warnings.append(label)
         self._add_text(out, node.text_content(), drop_separators=False)
 
+    def _warn_unknown(self, element: html.HtmlElement) -> None:
+        """
+        Record descendants of `element` that no reader handles.
+
+        Args:
+            element: A part read as plain text (a translation, a reference
+                list or an embedded box).
+
+        Side Effects:
+            Appends ``tag.class`` to the page warnings for each unknown
+            descendant.
+
+        """
+        known = MAPPED_CLASSES | IGNORED_CLASSES | _KNOWN_CLASSES
+        for node in element.iterdescendants():
+            if not isinstance(node.tag, str) or node.tag in _ICON_TAGS:
+                continue
+            tokens = self._tokens(node)
+            if tokens & known or any(t.startswith("lang-") for t in tokens):
+                continue
+            if node.tag in PLAIN_TAGS or node.tag == "a":
+                if not tokens:
+                    continue
+            self._warnings.append(f"{node.tag}.{' '.join(sorted(tokens))}")
+
     def _add_box(self, out: list[BTInline], node: html.HtmlElement) -> bool:
         """
         Add a box embedded in running text as one inline.
@@ -507,6 +553,7 @@ class _PageParser:
         """
         for tag, name, kind in _EMBEDDED:
             if self._is(node, tag, name):
+                self._warn_unknown(node)
                 title = _has_class("btd--entry-section-title")
                 words = node.xpath(f".//text()[not(ancestor::div[{title}])]")
                 text = " ".join(" ".join(words).split())
@@ -591,6 +638,7 @@ class _PageParser:
 
         """
         refs: list[str] = []
+        self._warn_unknown(listing)
 
         def add(text: str | None, *, join: bool) -> None:
             collapsed = " ".join((text or "").split())
@@ -633,6 +681,7 @@ class _PageParser:
                 original.extend(self._collect(child))
                 lang = lang or child.get("lang")
             elif self._is(child, "p", "translation"):
+                self._warn_unknown(child)
                 translations.append(_text(child))
             elif self._is(child, "ul", "btd--entry-sense-references"):
                 references.extend(self._references(child))
@@ -970,6 +1019,20 @@ class _PageParser:
         following = ref(cells[-1]) if len(cells) > 1 else None
         return previous, following
 
+    def _warn_unknown_sections(self) -> None:
+        """
+        Record sections beside the body that no reader handles.
+
+        Side Effects:
+            Appends ``section.<class>`` to the page warnings.
+
+        """
+        area = _has_class("btd--two-columns-md-gap")
+        for node in self._root.xpath(f"//div[{area}]//section"):
+            tokens = self._tokens(node)
+            if not tokens & _SIDE_SECTIONS:
+                self._warnings.append(f"section.{' '.join(sorted(tokens))}")
+
     def _preface(self, body: html.HtmlElement) -> str | None:
         """
         Read the loose text after the leading ``<?xml?>`` comment.
@@ -1013,6 +1076,7 @@ class _PageParser:
         if leading is not None:
             senses.insert(0, leading)
         linked, similar = self._cross_references()
+        self._warn_unknown_sections()
         previous, following = self._navigation()
         return BTEntry(
             entry_id=self._entry_id,

@@ -369,3 +369,41 @@ def test_loose_text_between_examples_is_kept_as_an_example() -> None:
         ", and then",
         "y",
     ]
+
+
+def test_unknown_section_beside_the_body_is_warned() -> None:
+    document = entry_page("").replace(
+        "</div></section>",
+        '</div><div class="btd--two-columns-md-gap">'
+        '<section class="btd--entry-usage">USAGE</section></div></section>',
+    )
+    entry = BTEntryParser().parse(document, "000001")
+    assert entry.warnings == ["section.btd--entry-usage"]
+
+
+@pytest.mark.parametrize(
+    "example",
+    [
+        '<p class="original">x</p><p class="translation">a<blink>b</blink></p>',
+        '<p class="original">x</p><ul class="btd--entry-sense-references">'
+        '<li class="btd--entry-sense-reference">R<blink>b</blink></li></ul>',
+        '<p class="original">x</p><ul class="btd--entry-sense-references">'
+        "<blink>b</blink></ul>",
+    ],
+)
+def test_unknown_element_in_example_parts_is_warned(example: str) -> None:
+    body = (
+        '<section class="btd--entry-sense" data-num="I.">d'
+        '<ul class="btd--entry-sense-examples">'
+        f'<li class="btd--entry-sense-example">{example}</li></ul></section>'
+    )
+    assert any("blink" in w for w in parse_body(body).warnings)
+
+
+def test_unknown_element_in_an_embedded_box_is_warned() -> None:
+    body = (
+        '<section class="btd--entry-sense" data-num="I.">d'
+        '<section class="btd--entry-linked">cf. <blink>x</blink></section>'
+        "</section>"
+    )
+    assert any("blink" in w for w in parse_body(body).warnings)

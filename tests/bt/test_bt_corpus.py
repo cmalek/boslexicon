@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import sys
 from collections import Counter
 from pathlib import Path
 
@@ -30,6 +31,8 @@ def test_regions_match_golden_hashes() -> None:
     golden = json.loads(GOLDEN.read_text(encoding="utf-8"))
     parser = BTEntryParser()
     for page in sorted(CACHE.glob("*.html")):
+        if page.stem not in golden:
+            continue  # fetched after the golden capture
         regions = parser.regions(page.read_text(encoding="utf-8"))
         expected = golden[page.stem]
         if expected is None:
@@ -63,13 +66,19 @@ def _pages() -> list[tuple[str, str]]:
     ]
 
 
+def _known_pages() -> list[tuple[str, str]]:
+    """Pages that were in the cache when the golden hashes were captured."""
+    golden = json.loads(GOLDEN.read_text(encoding="utf-8"))
+    return [(stem, doc) for stem, doc in _pages() if stem in golden]
+
+
 def _count(senses: list[BTSense]) -> int:
     return sum((s.label != "") + _count(s.children) for s in senses)
 
 
 def test_every_cached_page_parses() -> None:
     parser = BTEntryParser()
-    total = sum(_count(parser.parse(doc, stem).senses) for stem, doc in _pages())
+    total = sum(_count(parser.parse(doc, stem).senses) for stem, doc in _known_pages())
     assert total == EXPECTED_SENSES
 
 
@@ -135,3 +144,18 @@ def test_no_body_words_are_lost() -> None:
         if missing:
             lost[stem] = missing
     assert lost == {}
+
+
+def test_pages_fetched_after_the_golden_capture_do_not_break_the_counts(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fixtures = Path(__file__).parent / "fixtures"
+    (tmp_path / "000465.html").write_text(
+        (fixtures / "000465.html").read_text(encoding="utf-8"), encoding="utf-8"
+    )
+    (tmp_path / "999999.html").write_text(
+        (fixtures / "048274.html").read_text(encoding="utf-8"), encoding="utf-8"
+    )
+    monkeypatch.setattr(sys.modules[__name__], "CACHE", tmp_path)
+    test_regions_match_golden_hashes()
+    assert [stem for stem, _ in _known_pages()] == ["000465"]
