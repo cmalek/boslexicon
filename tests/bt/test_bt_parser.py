@@ -244,10 +244,13 @@ def test_plain_etymology_055718() -> None:
 def test_structured_etymology_026847() -> None:
     etymology = parse("026847").etymology
     assert etymology is not None
-    assert len(etymology.items) == 5
+    assert len(etymology.items) == 2
     assert all(item.sources for item in etymology.items)
     assert any(item.forms for item in etymology.items)
-    assert "[O. Frs." in etymology.text
+    assert etymology.text.startswith("[O. Frs.")
+    # the three Middle English items sit in sense I., after its examples
+    embedded = parse("026847").senses[0].trailing
+    assert [i.kind for i in embedded] == ["etymology"]
 
 
 def test_no_etymology_is_none_000465() -> None:
@@ -308,3 +311,61 @@ def test_regions_present_000465() -> None:
     assert regions.preview
     assert regions.examples
     assert regions.search
+
+
+def test_nested_boxes_and_inline_references_are_inline_kinds() -> None:
+    body = (
+        '<section class="btd--entry-sense" data-num="I.">'
+        'text <section class="btd--entry-grammar-box">'
+        '<div class="btd--entry-section-title">Grammar</div>'
+        '<section class="btd--entry-grammar">cyrran, to turn</section></section>'
+        '<section class="btd--entry-linked">cf. mund-byrd</section>'
+        '<ul class="btd--entry-sense-references">'
+        '<li class="btd--entry-sense-reference">Bd. 4, 22.</li></ul>'
+        '<div class="btd--entry-definition">a<span class="citation"></span>b</div>'
+        "</section>"
+        '<li class="btd--entry-sense-example">loose example</li>'
+    )
+    entry = parse_body(body)
+    kinds = {i.kind: i.text for i in entry.senses[-1].definition}
+    assert kinds["grammar"] == "cyrran, to turn"
+    assert kinds["linked"] == "cf. mund-byrd"
+    assert kinds["reference"] == "Bd. 4, 22."
+    assert entry.grammar is None
+    assert entry.linked == []
+    assert entry.warnings == []
+    assert entry.senses[0].label == ""
+    assert joined(entry.senses[0].examples[0].original) == "loose example"
+
+
+def test_loose_text_in_reference_list_continues_the_reference() -> None:
+    body = (
+        '<section class="btd--entry-sense" data-num="I.">def'
+        '<ul class="btd--entry-sense-examples">'
+        '<li class="btd--entry-sense-example">'
+        '<p class="original">x</p>'
+        '<ul class="btd--entry-sense-references">'
+        '<li class="btd--entry-sense-reference">Ors. 1, 1</li>; '
+        '<li class="btd--entry-sense-reference">Bos. 21,</li> 8-15.</ul>'
+        "</li></ul></section>"
+    )
+    refs = parse_body(body).senses[0].examples[0].references
+    assert refs == ["Ors. 1, 1", "Bos. 21, 8-15."]
+
+
+def test_loose_text_between_examples_is_kept_as_an_example() -> None:
+    body = (
+        '<section class="btd--entry-sense" data-num="I.">def'
+        '<ul class="btd--entry-sense-examples">¶ Associated with :'
+        '<li class="btd--entry-sense-example"><p class="original">x</p></li>'
+        ", and then "
+        '<li class="btd--entry-sense-example"><p class="original">y</p></li>'
+        "</ul></section>"
+    )
+    examples = parse_body(body).senses[0].examples
+    assert [joined(e.original) for e in examples] == [
+        "¶ Associated with :",
+        "x",
+        ", and then",
+        "y",
+    ]

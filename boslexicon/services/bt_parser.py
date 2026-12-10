@@ -35,8 +35,82 @@ _SPAN_KINDS: dict[str, str] = {
     "citation": "citation",
 }
 
+#: Boxes that can sit inside running text: tag, class, inline kind.
+_EMBEDDED: tuple[tuple[str, str, str], ...] = (
+    ("section", "btd--entry-grammar-box", "grammar"),
+    ("section", "btd--entry-etymology", "etymology"),
+    ("section", "btd--entry-linked", "linked"),
+    ("ul", "btd--entry-sense-references", "reference"),
+)
+
+#: XPath filter keeping only elements outside the body's unclassed wrapper
+#: div, where senses and their embedded boxes live.
+_OUTSIDE_WRAPPER = (
+    "[not(ancestor::div[not(@class)]"
+    "[parent::section[contains(@class,'btd--entry-body')]])]"
+)
+
 #: Formatting tags whose text is kept without a warning.
 PLAIN_TAGS: frozenset[str] = frozenset({"b", "i", "u", "sup", "sub", "br", "em", "strong"})
+
+#: ``btd--`` classes the parser reads.
+MAPPED_CLASSES: frozenset[str] = frozenset(
+    {
+        "btd--entry-body",
+        "btd--entry-database-link",
+        "btd--entry-definition",
+        "btd--entry-derived-form",
+        "btd--entry-derived-forms",
+        "btd--entry-etymology",
+        "btd--entry-etymology-item",
+        "btd--entry-etymology-source",
+        "btd--entry-examples-button-container",
+        "btd--entry-grammar",
+        "btd--entry-grammar-box",
+        "btd--entry-headword",
+        "btd--entry-information",
+        "btd--entry-linked",
+        "btd--entry-navigation",
+        "btd--entry-section-title",
+        "btd--entry-sense",
+        "btd--entry-sense-example",
+        "btd--entry-sense-examples",
+        "btd--entry-sense-reference",
+        "btd--entry-sense-references",
+        "btd--entry-word-categories",
+        "btd--entry-word-category-detail",
+        "btd--image-pin-pan",
+        "btd--link",
+    }
+)
+
+#: ``btd--`` classes inside parsed regions that carry no entry data.
+IGNORED_CLASSES: frozenset[str] = frozenset(
+    {
+        "btd--add-comma",
+        "btd--cite-select",
+        "btd--entry-button",
+        "btd--entry-examples",
+        "btd--entry-examples-button",
+        "btd--entry-length-ind",
+        "btd--entry-mode",
+        "btd--input",
+        "btd--label-to-select",
+        "btd--leader-l",
+        "btd--leader-md",
+        "btd--margin-left-xs",
+        "btd--margin-left-xss",
+        "btd--margin-right-xs",
+        "btd--margin-right-xss",
+        "btd--old-english",
+        "btd--select",
+        "btd--spacing-md",
+        "btd--spacing-no",
+        "btd--text-right",
+        "btd--two-columns-md-gap",
+        "btd--two-columns-mdx-gap",
+    }
+)
 
 #: Characters that make a loose text run a mere separator between items.
 _SEPARATORS = frozenset(":;,. ")
@@ -270,14 +344,31 @@ class _PageParser:
             out.extend(self._collect(node))
             return
         kinds = [_SPAN_KINDS[t] for t in self._tokens(node) if t in _SPAN_KINDS]
-        text = _text(node)
-        if kinds and text:
-            out.append(BTInline(text=text, kind=kinds[0]))  # type: ignore[arg-type]
+        if kinds:
+            if _text(node):
+                out.append(BTInline(text=_text(node), kind=kinds[0]))  # type: ignore[arg-type]
+            return
+        if self._add_box(out, node):
+            return
+        if self._is(node, "div", "btd--entry-section-title"):
+            self._add_text(out, _text(node), drop_separators=False)
             return
         if node.tag not in PLAIN_TAGS or self._tokens(node):
             label = f"{node.tag}.{' '.join(sorted(self._tokens(node)))}"
             self._warnings.append(label)
         self._add_text(out, node.text_content(), drop_separators=False)
+
+    def _add_box(self, out: list[BTInline], node: html.HtmlElement) -> bool:
+        """Add a box embedded in running text as one inline. True if it was."""
+        for tag, name, kind in _EMBEDDED:
+            if self._is(node, tag, name):
+                title = _has_class("btd--entry-section-title")
+                words = node.xpath(f".//text()[not(ancestor::div[{title}])]")
+                text = " ".join(" ".join(words).split())
+                if text:
+                    out.append(BTInline(text=text, kind=kind))  # type: ignore[arg-type]
+                return True
+        return False
 
     def _collect(
         self,
@@ -306,11 +397,33 @@ class _PageParser:
         )
 
     def _references(self, listing: html.HtmlElement) -> list[str]:
-        items = listing.xpath(f"./li[{_has_class('btd--entry-sense-reference')}]")
-        if items:
-            return [t for t in (_text(i) for i in items) if t]
-        bare = _text(listing)
-        return [bare] if bare else []
+        """
+        Read a reference list.
+
+        Each ``li`` is one reference. Loose text after an ``li`` that is more
+        than a separator continues that reference; loose text before the first
+        ``li``, or in a list with none, is a reference of its own.
+        """
+        refs: list[str] = []
+
+        def add(text: str | None, *, join: bool) -> None:
+            collapsed = " ".join((text or "").split())
+            if not collapsed or set(collapsed) <= _SEPARATORS:
+                return
+            if join and refs:
+                refs[-1] = f"{refs[-1]} {collapsed}"
+            else:
+                refs.append(collapsed)
+
+        add(listing.text, join=False)
+        for child in listing:
+            if self._is(child, "li", "btd--entry-sense-reference"):
+                add(_text(child), join=False)
+                add(child.tail, join=True)
+            else:
+                add(child.text_content() if isinstance(child.tag, str) else "", join=bool(refs))
+                add(child.tail, join=True)
+        return refs
 
     def _example(self, item: html.HtmlElement) -> BTExample:
         original: list[BTInline] = []
@@ -336,55 +449,101 @@ class _PageParser:
             references=references,
         )
 
+    def _runs(
+        self, sense: html.HtmlElement
+    ) -> tuple[list[BTInline], list[BTInline]]:
+        """Split a sense's own text into definition and trailing runs."""
+        definition: list[BTInline] = []
+        trailing: list[BTInline] = []
+        self._add_text(definition, sense.text, drop_separators=True)
+        target = definition
+        for child in sense:
+            if self._ends_definition(child):
+                target = trailing
+            else:
+                self._add_node(target, child)
+            self._add_text(target, child.tail, drop_separators=True)
+        return definition, trailing
+
+    def _examples(self, parent: html.HtmlElement) -> list[BTExample]:
+        """Read the examples of every example list directly under `parent`."""
+        out: list[BTExample] = []
+        for listing in parent.xpath(
+            f"./ul[{_has_class('btd--entry-sense-examples')}]"
+        ):
+            out.extend(self._list_examples(listing))
+        return out
+
+    def _list_examples(self, listing: html.HtmlElement) -> list[BTExample]:
+        """
+        Read one example list.
+
+        Loose text between examples becomes an example of its own, so it is
+        not lost. A list nested in a list (malformed pages) is read in place.
+        """
+        out: list[BTExample] = []
+
+        def loose(text: str | None) -> None:
+            inline: list[BTInline] = []
+            self._add_text(inline, text, drop_separators=True)
+            if inline:
+                out.append(BTExample(original=inline))
+
+        loose(listing.text)
+        for child in listing:
+            if self._is(child, "li", "btd--entry-sense-example"):
+                out.append(self._example(child))
+            elif self._is(child, "ul", "btd--entry-sense-examples"):
+                out.extend(self._list_examples(child))
+            elif not self._ends_definition(child):
+                node: list[BTInline] = []
+                self._add_node(node, child)
+                if node:
+                    out.append(BTExample(original=node))
+            loose(child.tail)
+        return out
+
     def _senses(self, parents: list[html.HtmlElement]) -> list[BTSense]:
-        return [
-            BTSense(
-                label=sense.get("data-num") or "",
-                definition=self._collect(
-                    sense, stop=self._ends_definition, drop_separators=True
-                ),
-                examples=[
-                    self._example(li)
-                    for li in sense.xpath(
-                        "./ul[%s]/li[%s]"
-                        % (
-                            _has_class("btd--entry-sense-examples"),
-                            _has_class("btd--entry-sense-example"),
-                        )
-                    )
-                ],
-                children=self._senses(
-                    sense.xpath(f"./section[{_has_class('btd--entry-sense')}]")
-                ),
+        senses = []
+        child_path = f"./section[{_has_class('btd--entry-sense')}]"
+        for sense in parents:
+            definition, trailing = self._runs(sense)
+            senses.append(
+                BTSense(
+                    label=sense.get("data-num") or "",
+                    definition=definition,
+                    examples=self._examples(sense),
+                    trailing=trailing,
+                    children=self._senses(sense.xpath(child_path)),
+                )
             )
-            for sense in parents
-        ]
+        return senses
 
     def _entry_level(self, wrapper: html.HtmlElement) -> BTSense | None:
         """Content outside any sense section, as one unlabelled sense."""
         out: list[BTInline] = []
+        loose: list[BTExample] = []
         self._add_text(out, wrapper.text, drop_separators=True)
         for position, child in enumerate(wrapper):
             if position == 0 and child.tag is etree.Comment:
                 continue  # its tail is the preface
-            if not (self._is_sense(child) or self._ends_definition(child)):
+            if self._is(child, "li", "btd--entry-sense-example"):
+                loose.append(self._example(child))
+            elif not (self._is_sense(child) or self._ends_definition(child)):
                 self._add_node(out, child)
             self._add_text(out, child.tail, drop_separators=True)
-        examples = [
-            self._example(li)
-            for li in wrapper.xpath(
-                f"./ul[{_has_class('btd--entry-sense-examples')}]"
-                f"/li[{_has_class('btd--entry-sense-example')}]"
-            )
-        ]
+        examples = self._examples(wrapper) + loose
         if not out and not examples:
             return None
         return BTSense(label="", definition=out, examples=examples, children=[])
 
     def _grammar(self) -> BTGrammar | None:
-        box = self._first("section", "btd--entry-grammar")
-        if box is None:
+        found = self._root.xpath(
+            f"//section[{_has_class('btd--entry-grammar')}]{_OUTSIDE_WRAPPER}"
+        )
+        if not found:
             return None
+        box = found[0]
         variants = [
             BTVariant(text=_text(span), full=span.get("data-full") or "")
             for span in box.xpath(f".//span[{_has_class('variant')}]")
@@ -400,7 +559,7 @@ class _PageParser:
 
     def _etymology(self) -> BTEtymology | None:
         sections = self._root.xpath(
-            f"//section[{_has_class('btd--entry-etymology')}]"
+            f"//section[{_has_class('btd--entry-etymology')}]{_OUTSIDE_WRAPPER}"
         )
         if not sections:
             return None
@@ -438,7 +597,10 @@ class _PageParser:
         linked: list[BTEntryRef] = []
         similar: list[BTEntryRef] = []
         title = "div[%s]" % _has_class("btd--entry-section-title")
-        for section in self._root.xpath(f"//section[{_has_class('btd--entry-linked')}]"):
+        found = self._root.xpath(
+            f"//section[{_has_class('btd--entry-linked')}]{_OUTSIDE_WRAPPER}"
+        )
+        for section in found:
             if section.xpath(f"./{title}"):
                 target = linked
             elif section.xpath(f"./preceding-sibling::*[1][self::{title}]"):

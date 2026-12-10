@@ -23,8 +23,19 @@ class BTInline(_Frozen):
 
     #: The text of the run, whitespace collapsed.
     text: str
-    #: ``plain`` text, or an ``equivalent``, ``cognate`` or ``citation`` span.
-    kind: Literal["plain", "equivalent", "cognate", "citation"] = "plain"
+    #: ``plain`` text; an ``equivalent``, ``cognate`` or ``citation`` span;
+    #: or a box embedded in running text: ``grammar``, ``etymology``,
+    #: ``linked`` (a cross-reference note) or ``reference`` (a citation list).
+    kind: Literal[
+        "plain",
+        "equivalent",
+        "cognate",
+        "citation",
+        "grammar",
+        "etymology",
+        "linked",
+        "reference",
+    ] = "plain"
 
 
 class BTExample(_Frozen):
@@ -49,6 +60,9 @@ class BTSense(_Frozen):
     definition: list[BTInline] = Field(default_factory=list)
     #: Examples listed under this sense.
     examples: list[BTExample] = Field(default_factory=list)
+    #: Text and boxes that follow the first example list or child sense,
+    #: outside any of them, in page order.
+    trailing: list[BTInline] = Field(default_factory=list)
     #: Nested senses.
     children: list[BTSense] = Field(default_factory=list)
 
