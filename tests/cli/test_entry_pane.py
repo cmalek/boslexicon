@@ -1,0 +1,171 @@
+"""
+Tests for :mod:`boslexicon.cli.review_app.entry_pane`.
+
+Entries come from the saved site fixtures or are built in memory; no test
+touches the network or the data files.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import TYPE_CHECKING
+
+import pytest
+from rich.style import Style
+
+from boslexicon.cli.review_app.entry_pane import render_entry, render_no_entry
+from boslexicon.models.bt_entry import BTEntry, BTInline, BTSense
+from boslexicon.services.bt_parser import BTEntryParser
+from boslexicon.services.entry_provider import PROBLEMS
+from boslexicon.services.sense_match import SenseMatch, SenseMatcher
+
+if TYPE_CHECKING:
+    from rich.text import Text
+
+FIXTURES = Path(__file__).parent.parent / "bt" / "fixtures"
+
+
+def _parse(entry_id: str) -> BTEntry:
+    document = (FIXTURES / f"{entry_id}.html").read_text(encoding="utf-8")
+    return BTEntryParser().parse(document, entry_id)
+
+
+def _underlined(text: Text) -> list[str]:
+    """Return the plain text of every underlined span."""
+    found = []
+    for span in text.spans:
+        style = span.style
+        if isinstance(style, str):
+            style = Style.parse(style)
+        if style.underline:
+            found.append(text.plain[span.start : span.end])
+    return found
+
+
+@pytest.fixture
+def gehende() -> BTEntry:
+    return _parse("048274")
+
+
+def test_matched_sense_is_expanded_and_others_collapsed(gehende):
+    match = SenseMatch(path=(1,), present=("gehende",), absent=())
+    plain = render_entry(gehende, match).plain
+    assert "Deáðe gehende" in plain
+    assert "in articulo mortis" in plain
+    assert "Ll. Th. i. 374, 17" in plain
+    assert "▶ II." in plain
+    assert "I. local (6 examples)" in plain
+    assert "Hé becóm tó ánre birig" not in plain
+    assert "III. marking kinship, association, &c. (1 example)" in plain
+
+
+def test_expanded_shows_every_sense(gehende):
+    match = SenseMatch(path=(1,), present=(), absent=())
+    plain = render_entry(gehende, match, expanded=True).plain
+    assert "Hé becóm tó ánre birig" in plain
+    assert "Deáðe gehende" in plain
+    assert "gehendor ðurh cýððe" in plain
+    assert "(6 examples)" not in plain
+
+
+def test_absent_words_banner(gehende):
+    match = SenseMatcher().match(gehende, ["sȳ", "þonne"])
+    assert match.absent == ("þonne",)
+    plain = render_entry(gehende, match).plain
+    assert "þonne: absent" in plain
+    assert "sȳ: found" in plain
+    assert "sȳ: absent" not in plain
+
+
+def test_absent_banner_lists_unmatched_query_with_its_words(gehende):
+    match = SenseMatch(path=None, present=(), absent=("sȳ", "þonne"))
+    plain = render_entry(gehende, match).plain
+    assert "sȳ: absent" in plain
+    assert "þonne: absent" in plain
+    assert "▶" not in plain
+
+
+def test_query_words_are_underlined_across_acute_and_macron(gehende):
+    match = SenseMatcher().match(gehende, ["sȳ"])
+    assert match.path == (1,)
+    text = render_entry(gehende, match)
+    assert "sý" in _underlined(text)
+    assert "swýðe" not in _underlined(text)
+
+
+def test_query_word_inside_a_longer_word_is_not_underlined():
+    entry = BTEntry(
+        entry_id="000001",
+        headword="gesyne",
+        senses=[
+            BTSense(
+                label="I.",
+                definition=[BTInline(text="visible, gesyne sy sý")],
+            )
+        ],
+    )
+    match = SenseMatch(path=(0,), present=("sȳ",), absent=())
+    text = render_entry(entry, match)
+    plain = text.plain
+    assert _underlined(text) == ["sy", "sý"]
+    assert plain.count("gesyne") == 2
+
+
+def test_labels_are_verbatim():
+    entry = _parse("026847")
+    match = SenseMatch(path=(0,), present=(), absent=())
+    plain = render_entry(entry, match).plain
+    for label in ("I.", "II.", "¶."):
+        assert label in plain
+
+
+def test_header_shows_headword_chips_and_brackets_stay_literal():
+    entry = _parse("026847")
+    plain = render_entry(entry, SenseMatch((0,), (), ())).plain
+    assert plain.splitlines()[0] == "scipe [noun · masculine]"
+    assert "[" in plain
+
+
+def test_inline_kinds_are_styled_apart():
+    entry = _parse("026847")
+    text = render_entry(entry, SenseMatch((0,), (), ()), expanded=True)
+    by_text = {
+        text.plain[s.start : s.end]: str(s.style)
+        for s in text.spans
+        if text.plain[s.start : s.end] in ("pay", "Scipe")
+    }
+    assert by_text["pay"] != by_text["Scipe"]
+
+
+def test_child_sense_shows_ancestors_collapsed():
+    child = BTSense(label="a.", definition=[BTInline(text="inner")])
+    entry = BTEntry(
+        entry_id="000002",
+        headword="x",
+        senses=[
+            BTSense(label="I.", definition=[BTInline(text="outer")], children=[child])
+        ],
+    )
+    plain = render_entry(entry, SenseMatch((0, 0), (), ())).plain
+    assert "  I. outer" in plain
+    assert "\n  ▶ a. inner" in plain
+
+
+@pytest.mark.parametrize(
+    ("problem", "needle"),
+    [
+        ("no entry recorded", "F5"),
+        ("page not cached", "not cached"),
+        ("unreadable page", "could not be read"),
+        ("lookup failed", "failed"),
+        ("no entry found", "no entry"),
+    ],
+)
+def test_no_entry_messages(problem, needle):
+    assert needle in render_no_entry(problem).plain
+
+
+def test_no_entry_messages_are_distinct_and_unknown_does_not_raise():
+    messages = {render_no_entry(problem).plain for problem in PROBLEMS}
+    assert len(messages) == len(PROBLEMS)
+    assert "something else" in render_no_entry("something else").plain
