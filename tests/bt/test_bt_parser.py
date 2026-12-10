@@ -4,7 +4,13 @@ from pathlib import Path
 
 import pytest
 
-from boslexicon.models.bt_entry import BTEntry, BTWordCategory
+from boslexicon.models.bt_entry import (
+    BTEntry,
+    BTExample,
+    BTInline,
+    BTSense,
+    BTWordCategory,
+)
 from boslexicon.services.bt_parser import BTEntryParser, BTParseError
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -50,3 +56,164 @@ def test_notice_category_053802() -> None:
 def test_not_an_entry_page_raises(document: str) -> None:
     with pytest.raises(BTParseError):
         BTEntryParser().parse(document, "000001")
+
+
+def entry_page(body_html: str) -> str:
+    """Build a minimal valid entry page around `body_html`."""
+    return (
+        "<html><body>"
+        '<h1 class="btd--entry-headword">test</h1>'
+        '<ul class="btd--entry-word-categories"></ul>'
+        f'<section class="btd--entry-body"><div>{body_html}</div></section>'
+        "</body></html>"
+    )
+
+
+def parse_body(body_html: str) -> BTEntry:
+    """Parse a minimal page holding `body_html`."""
+    return BTEntryParser().parse(entry_page(body_html), "000001")
+
+
+def joined(inlines: list[BTInline]) -> str:
+    """Join inline texts with single spaces."""
+    return " ".join(i.text for i in inlines)
+
+
+def count_senses(senses: list[BTSense]) -> int:
+    """Count senses recursively."""
+    return sum(1 + count_senses(s.children) for s in senses)
+
+
+def max_depth(senses: list[BTSense]) -> int:
+    """Return the deepest nesting level (1 for a flat list)."""
+    return max((1 + max_depth(s.children) for s in senses), default=0)
+
+
+def labels(senses: list[BTSense]) -> list[str]:
+    """Collect labels in document order, depth first."""
+    out: list[str] = []
+    for s in senses:
+        out.append(s.label)
+        out.extend(labels(s.children))
+    return out
+
+
+def all_examples(senses: list[BTSense]) -> list[BTExample]:
+    """Collect every example in the tree."""
+    out: list[BTExample] = []
+    for s in senses:
+        out.extend(s.examples)
+        out.extend(all_examples(s.children))
+    return out
+
+
+def all_definitions(senses: list[BTSense]) -> list[list[BTInline]]:
+    """Collect every definition in the tree."""
+    out: list[list[BTInline]] = []
+    for s in senses:
+        out.append(s.definition)
+        out.extend(all_definitions(s.children))
+    return out
+
+
+def test_flat_senses_000465() -> None:
+    senses = parse("000465").senses
+    assert len(senses) == 1
+    assert senses[0].definition[0].text.startswith("One who goes or follows after")
+    assert len(senses[0].examples) == 3
+    assert senses[0].examples[1].references == ["Ælfc. Gr. 47; Som. 48, 32"]
+
+
+def test_bare_text_variants_048274() -> None:
+    entry = parse("048274")
+    senses = entry.senses
+    assert [s.label for s in senses] == ["I.", "II.", "III."]
+    assert senses[0].definition[0].text == "local"
+    assert entry.preface == "Add:"
+    assert senses[0].examples[0].references == ["Hml. Th. ii. 506, 26."]
+    assert senses[1].examples[0].translation == "in articulo mortis"
+    assert senses[1].examples[1].references == ["Ll. Th. i. 374, 17 : Wlfst. 75, 8."]
+
+
+def test_entry_level_content_becomes_unlabelled_sense_039903() -> None:
+    senses = parse("039903").senses
+    assert [s.label for s in senses][:1] == [""]
+    assert senses[0].definition == []
+    examples = all_examples(senses[:1])
+    bare = [e for e in examples if e.original_lang is None and e.original]
+    assert any(joined(e.original) == "Þǽr nǽron ǽr búton" for e in bare)
+
+
+def test_translation_only_example_with_references() -> None:
+    body = (
+        '<section class="btd--entry-sense" data-num="I.">def'
+        '<ul class="btd--entry-sense-examples">'
+        '<li class="btd--entry-sense-example">Cf. '
+        '<p class="translation lang-lat" lang="lat">Si fur</p> '
+        '<ul class="btd--entry-sense-references">'
+        '<li class="btd--entry-sense-reference">L. Ath. iii. 6</li>;'
+        '<li class="btd--entry-sense-reference"> Th. i. 218, 30.</li></ul>'
+        "</li></ul></section>"
+    )
+    example = parse_body(body).senses[0].examples[0]
+    assert example.original[0].text == "Cf."
+    assert example.translation == "Si fur"
+    assert example.references == ["L. Ath. iii. 6", "Th. i. 218, 30."]
+
+
+def test_several_definition_divs_with_loose_text() -> None:
+    body = (
+        '<section class="btd--entry-sense" data-num="II.">'
+        '[breóst <div class="btd--entry-definition">'
+        '<span class="equivalent lang-eng">the heart, mind</span>,</div> '
+        'gehygd <div class="btd--entry-definition">thought</div>] '
+        '<div class="btd--entry-definition">cogitatio</div></section>'
+    )
+    definition = parse_body(body).senses[0].definition
+    text = joined(definition)
+    positions = [
+        text.index(w)
+        for w in ("breóst", "the heart, mind", "gehygd", "thought", "cogitatio")
+    ]
+    assert positions == sorted(positions)
+    assert any(i.kind == "equivalent" for i in definition)
+
+
+def test_unknown_element_is_kept_and_warned() -> None:
+    body = (
+        '<section class="btd--entry-sense" data-num="I.">'
+        '<div class="btd--entry-definition">'
+        '<blink class="btd--new">odd</blink></div></section>'
+    )
+    entry = parse_body(body)
+    assert "odd" in joined(entry.senses[0].definition)
+    assert len(entry.warnings) == 1
+    assert "blink" in entry.warnings[0]
+    assert "btd--new" in entry.warnings[0]
+
+
+def test_acutes_preserved_048274() -> None:
+    examples = all_examples(parse("048274").senses)
+    assert "hálig" in " ".join(joined(e.original) for e in examples)
+    texts = " ".join(joined(e.original) + (e.translation or "") for e in examples)
+    assert not any(ch in texts for ch in "āēīōūȳǣ")
+
+
+def test_irregular_labels_026847() -> None:
+    senses = parse("026847").senses
+    assert labels(senses) == ["I.", "II.", "¶."]
+    assert [c.label for c in senses[1].children] == ["¶."]
+
+
+def test_deep_tree_054891() -> None:
+    senses = parse("054891").senses
+    assert count_senses(senses) == 40
+    assert max_depth(senses) >= 2
+
+
+def test_citation_and_equivalent_spans_000465() -> None:
+    senses = parse("000465").senses
+    definitions = all_definitions(senses)
+    assert any(i.kind == "equivalent" for d in definitions for i in d)
+    examples = all_examples(senses)
+    assert any(i.kind == "citation" for e in examples for i in e.original)

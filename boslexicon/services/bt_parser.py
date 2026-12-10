@@ -6,9 +6,30 @@ The parser takes page text and an entry id and does no I/O.
 
 from __future__ import annotations
 
+from collections.abc import Callable
+
 from lxml import etree, html
 
-from ..models.bt_entry import BTEntry, BTWordCategory
+from ..models.bt_entry import (
+    BTEntry,
+    BTExample,
+    BTInline,
+    BTSense,
+    BTWordCategory,
+)
+
+#: Inline span classes that map to a :class:`BTInline` kind.
+_SPAN_KINDS: dict[str, str] = {
+    "equivalent": "equivalent",
+    "cognate": "cognate",
+    "citation": "citation",
+}
+
+#: Formatting tags whose text is kept without a warning.
+PLAIN_TAGS: frozenset[str] = frozenset({"b", "i", "u", "sup", "sub", "br", "em", "strong"})
+
+#: Characters that make a loose text run a mere separator between items.
+_SEPARATORS = frozenset(":;,. ")
 
 
 class BTParseError(ValueError):
@@ -90,6 +111,153 @@ class _PageParser:
                 categories.append(BTWordCategory(pos=pos, detail=detail))
         return categories
 
+    def _tokens(self, element: html.HtmlElement) -> set[str]:
+        return set((element.get("class") or "").split())
+
+    def _is(self, element: html.HtmlElement, tag: str, name: str) -> bool:
+        return element.tag == tag and name in self._tokens(element)
+
+    def _add_text(
+        self,
+        out: list[BTInline],
+        text: str | None,
+        *,
+        drop_separators: bool,
+    ) -> None:
+        collapsed = " ".join((text or "").split())
+        if not collapsed:
+            return
+        if drop_separators and set(collapsed) <= _SEPARATORS:
+            return
+        out.append(BTInline(text=collapsed))
+
+    def _add_node(self, out: list[BTInline], node: html.HtmlElement) -> None:
+        if not isinstance(node.tag, str):
+            return
+        if self._is(node, "div", "btd--entry-definition"):
+            out.extend(self._collect(node))
+            return
+        kinds = [_SPAN_KINDS[t] for t in self._tokens(node) if t in _SPAN_KINDS]
+        text = _text(node)
+        if kinds and text:
+            out.append(BTInline(text=text, kind=kinds[0]))  # type: ignore[arg-type]
+            return
+        if node.tag not in PLAIN_TAGS or self._tokens(node):
+            label = f"{node.tag}.{' '.join(sorted(self._tokens(node)))}"
+            self._warnings.append(label)
+        self._add_text(out, node.text_content(), drop_separators=False)
+
+    def _collect(
+        self,
+        element: html.HtmlElement,
+        *,
+        stop: Callable[[html.HtmlElement], bool] | None = None,
+        drop_separators: bool = False,
+    ) -> list[BTInline]:
+        out: list[BTInline] = []
+        self._add_text(out, element.text, drop_separators=drop_separators)
+        for child in element:
+            if stop is not None and stop(child):
+                break
+            self._add_node(out, child)
+            self._add_text(out, child.tail, drop_separators=drop_separators)
+        return out
+
+    def _is_sense(self, element: html.HtmlElement) -> bool:
+        return self._is(element, "section", "btd--entry-sense")
+
+    def _ends_definition(self, child: html.HtmlElement) -> bool:
+        return (
+            self._is_sense(child)
+            or self._is(child, "ul", "btd--entry-sense-examples")
+            or self._is(child, "div", "btd--entry-examples-button-container")
+        )
+
+    def _references(self, listing: html.HtmlElement) -> list[str]:
+        items = listing.xpath(f"./li[{_has_class('btd--entry-sense-reference')}]")
+        if items:
+            return [t for t in (_text(i) for i in items) if t]
+        bare = _text(listing)
+        return [bare] if bare else []
+
+    def _example(self, item: html.HtmlElement) -> BTExample:
+        original: list[BTInline] = []
+        translations: list[str] = []
+        references: list[str] = []
+        lang: str | None = None
+        self._add_text(original, item.text, drop_separators=True)
+        for child in item:
+            if self._is(child, "p", "original"):
+                original.extend(self._collect(child))
+                lang = lang or child.get("lang")
+            elif self._is(child, "p", "translation"):
+                translations.append(_text(child))
+            elif self._is(child, "ul", "btd--entry-sense-references"):
+                references.extend(self._references(child))
+            else:
+                self._add_node(original, child)
+            self._add_text(original, child.tail, drop_separators=True)
+        return BTExample(
+            original=original,
+            original_lang=lang,
+            translation=" ".join(translations) or None,
+            references=references,
+        )
+
+    def _senses(self, parents: list[html.HtmlElement]) -> list[BTSense]:
+        return [
+            BTSense(
+                label=sense.get("data-num") or "",
+                definition=self._collect(
+                    sense, stop=self._ends_definition, drop_separators=True
+                ),
+                examples=[
+                    self._example(li)
+                    for li in sense.xpath(
+                        "./ul[%s]/li[%s]"
+                        % (
+                            _has_class("btd--entry-sense-examples"),
+                            _has_class("btd--entry-sense-example"),
+                        )
+                    )
+                ],
+                children=self._senses(
+                    sense.xpath(f"./section[{_has_class('btd--entry-sense')}]")
+                ),
+            )
+            for sense in parents
+        ]
+
+    def _entry_level(self, wrapper: html.HtmlElement) -> BTSense | None:
+        """Content outside any sense section, as one unlabelled sense."""
+        out: list[BTInline] = []
+        self._add_text(out, wrapper.text, drop_separators=True)
+        for position, child in enumerate(wrapper):
+            if position == 0 and child.tag is etree.Comment:
+                continue  # its tail is the preface
+            if not (self._is_sense(child) or self._ends_definition(child)):
+                self._add_node(out, child)
+            self._add_text(out, child.tail, drop_separators=True)
+        examples = [
+            self._example(li)
+            for li in wrapper.xpath(
+                f"./ul[{_has_class('btd--entry-sense-examples')}]"
+                f"/li[{_has_class('btd--entry-sense-example')}]"
+            )
+        ]
+        if not out and not examples:
+            return None
+        return BTSense(label="", definition=out, examples=examples, children=[])
+
+    def _preface(self, body: html.HtmlElement) -> str | None:
+        wrapper = body.xpath("./div")
+        if not wrapper or not len(wrapper[0]):
+            return None
+        first = wrapper[0][0]
+        if first.tag is not etree.Comment:
+            return None
+        return " ".join((first.tail or "").split()) or None
+
     def parse(self) -> BTEntry:
         """
         Build the entry.
@@ -102,13 +270,23 @@ class _PageParser:
 
         """
         headword = self._headword()
-        if self._first("section", "btd--entry-body") is None:
+        body = self._first("section", "btd--entry-body")
+        if body is None:
             msg = f"entry {self._entry_id}: no body"
             raise BTParseError(msg)
+        sense = _has_class("btd--entry-sense")
+        top = body.xpath(f".//section[{sense}][not(ancestor::section[{sense}])]")
+        senses = self._senses(top)
+        wrapper = body.xpath("./div")
+        leading = self._entry_level(wrapper[0]) if wrapper else None
+        if leading is not None:
+            senses.insert(0, leading)
         return BTEntry(
             entry_id=self._entry_id,
             headword=headword,
             categories=self._categories(),
+            preface=self._preface(body),
+            senses=senses,
             warnings=self._warnings,
         )
 
