@@ -26,7 +26,7 @@ from boslexicon.reconcile.ledger import (
 from boslexicon.services.review_window import Window, WindowPlanner
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Collection, Sequence
 
 
 def opening_token(raw_line: str) -> str:
@@ -120,14 +120,37 @@ class _LineIndex:
             more than once.
 
         """
-        signature = _signature(self._data_file)
-        if not self._built or signature != self._signature:
-            self._build()
-            self._signature = signature
+        self._refresh()
         found = self._lines.get(raw_line)
         if found is None or found[1] != 1:
             return None
         return found[0]
+
+    def unique(self, raw_lines: Collection[str]) -> set[str]:
+        """
+        Pick out the lines that occur exactly once in the file.
+
+        Args:
+            raw_lines: The exact raw lines to look up.
+
+        Returns:
+            The members of ``raw_lines`` that are in the data file exactly
+            once.
+
+        """
+        self._refresh()
+        return {
+            line
+            for line in raw_lines
+            if (found := self._lines.get(line)) is not None and found[1] == 1
+        }
+
+    def _refresh(self) -> None:
+        """Rebuild the index when the data file's signature changed."""
+        signature = _signature(self._data_file)
+        if not self._built or signature != self._signature:
+            self._build()
+            self._signature = signature
 
     def _build(self) -> None:
         """Read the data file and index its lines."""
@@ -256,6 +279,11 @@ class ReviewSession:
     by the file's stat signature (modification time and size). Every access
     does one cheap ``stat`` per file and re-reads only a file whose signature
     changed, so edits made elsewhere, including by the save path, show up.
+
+    A row whose raw line is not in the data file exactly once is never
+    offered, counted by ``remaining`` or skipped. That is what a crash
+    between the data-file write and the ledger write leaves behind; the
+    next ``resolve`` run repairs those rows.
 
     Args:
         data_file: The dictionary text file the rows belong to.
@@ -482,17 +510,26 @@ class ReviewSession:
 
     def _live(self, rows: Sequence[Failure]) -> list[Failure]:
         """
-        Drop the skipped rows.
+        Drop the skipped rows and the rows whose line is not in the file.
+
+        A save that crashed between the file write and the ledger write
+        leaves rows keyed to a line the file no longer holds exactly once.
+        Such a row cannot be edited, so it is never offered; ``remaining``,
+        ``current`` and ``skip`` all see the same rows through here.
 
         Args:
             rows: Ledger rows of the flag, in ledger order.
 
         Returns:
-            The rows whose origin is not skipped.
+            The rows whose origin is not skipped and whose raw line is in
+            the data file exactly once.
 
         """
         skipped = self._skipped_origins()
-        return [row for row in rows if row.origin not in skipped]
+        present = self._lines.unique({row.raw_line for row in rows})
+        return [
+            row for row in rows if row.origin not in skipped and row.raw_line in present
+        ]
 
     def _choose_line(self, live: Sequence[Failure]) -> str:
         """

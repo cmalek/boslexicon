@@ -4,14 +4,13 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import Any
+
+import pytest
 
 from boslexicon.reconcile import ledger
 from boslexicon.reconcile.ledger import Failure, _save_ledger, failures_for
 from boslexicon.services.review_session import ReviewSession
-
-if TYPE_CHECKING:
-    import pytest
 
 FLAG = "UNCERTAIN"
 _WORDS = "lorem ipsum dolor sit amet consectetur adipiscing elit sed do "
@@ -212,14 +211,12 @@ def test_headword_and_line_number(tmp_path: Path) -> None:
     assert step is not None
     assert step.headword == "alpha"
     assert step.line_number == 2
+    # A row whose line occurs twice, or not at all, cannot be edited, so it
+    # is never offered.
+    assert session.remaining == 1
     session.skip()
-    step = session.current
-    assert step is not None
-    assert (step.headword, step.line_number) == ("gamma", None)
-    session.skip()
-    step = session.current
-    assert step is not None
-    assert (step.headword, step.line_number) == ("delta", None)
+    assert session.current is None
+    assert session.remaining == 0
 
 
 def test_headword_is_whole_line_without_an_at_sign(tmp_path: Path) -> None:
@@ -419,8 +416,9 @@ def test_refusal_keeps_everything(tmp_path: Path) -> None:
     assert (result.ok, result.reason, result.dropped) == (False, "file", 0)
     assert _snapshot(tmp_path, session) == before
     assert session.completed == 0
-    assert session.current is not None
-    assert session.current.failures == step.failures
+    # The line is gone from the file, so its row is no longer offered.
+    assert session.current is None
+    assert session.remaining == 0
 
 
 def test_pasted_line_break_is_refused_not_written(tmp_path: Path) -> None:
@@ -527,3 +525,4 @@ def test_pasted_tab_saves_but_other_breaks_are_refused(tmp_path: Path) -> None:
         assert (result.ok, result.reason) == (False, "newline")
         assert _snapshot(tmp_path, session) == before
     assert session.save(_fix(step.snippet) + "\t").ok
+
