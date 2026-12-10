@@ -257,13 +257,6 @@ def review(
 @reconcile.command("link-entries")
 @click.argument("flag", type=click.Choice(FLAGS))
 @click.option(
-    "--data-file",
-    type=click.Path(exists=True, dir_okay=False, path_type=Path),
-    default=str(default_data_file()),
-    show_default=True,
-    help="Accepted for symmetry with the other commands; not read.",
-)
-@click.option(
     "--state-dir",
     type=click.Path(file_okay=False, path_type=Path),
     default=str(default_state_dir()),
@@ -274,7 +267,6 @@ def review(
 def link_entries(
     ctx: click.Context,
     flag: str,
-    data_file: Path,  # noqa: ARG001
     state_dir: Path,
 ) -> None:
     """

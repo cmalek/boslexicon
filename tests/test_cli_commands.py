@@ -268,6 +268,26 @@ class TestLinkEntriesCommand:
         assert seen == {"init": (cache_dir, state_dir), "flag": "UNCERTAIN"}
         assert lines == ["linked 3 of 5 rows"]
 
+    def test_link_entries_has_no_data_file_option(self, runner, tmp_path):
+        """The command never reads the data file, so it takes no such option."""
+        help_result = runner.invoke(cli, ["reconcile", "link-entries", "--help"])
+        assert help_result.exit_code == 0, help_result.output
+        assert "--data-file" not in help_result.output
+        result = runner.invoke(
+            cli,
+            [
+                "reconcile",
+                "link-entries",
+                "UNCERTAIN",
+                "--data-file",
+                str(tmp_path / "missing.txt"),
+                "--state-dir",
+                str(tmp_path / "state"),
+            ],
+        )
+        assert result.exit_code == 2
+        assert "No such option" in result.output
+
     def test_link_entries_fails_when_the_lock_is_held(
         self, runner, tmp_path, monkeypatch
     ):

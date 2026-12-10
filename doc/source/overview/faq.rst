@@ -85,8 +85,9 @@ is not a needs-review mark.
 
 ``boslexicon reconcile resolve FLAG`` writes a gap only when the copies on
 bosworthtoller.com agree, and records every other occurrence in the
-manual-fix ledger. ``boslexicon reconcile review FLAG`` is the screen for
-those rows. It fetches only when you press ``F5``. A later ``resolve`` of the same flag skips
+manual-fix ledger. ``boslexicon reconcile link-entries FLAG`` then links
+those rows to the entry pages already cached, without a request.
+``boslexicon reconcile review FLAG`` is the screen for those rows. It fetches only when you press ``F5``. A later ``resolve`` of the same flag skips
 rows that are still in the ledger. The commands are described in
 :doc:`command_reconcile` and specified in
 :doc:`/adr/0002-resolve-flags-by-a-main-run-and-a-manual-fix-ledger`.

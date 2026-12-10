@@ -20,13 +20,17 @@ See the installed commands
     boslexicon settings
     boslexicon --output json settings
     boslexicon reconcile resolve --help
+    boslexicon reconcile link-entries --help
     boslexicon reconcile review --help
 
 ``version`` always prints a Rich table. ``settings`` follows ``--output``:
 ``table`` (the default), ``json``, or ``text``.
 
-``reconcile resolve FLAG`` contacts bosworthtoller.com. ``reconcile review
-FLAG`` does so only when you press ``F5``. The flags and the order of the two commands are in
+``reconcile resolve FLAG`` contacts bosworthtoller.com. ``reconcile
+link-entries FLAG`` links the ledger rows to entry pages already cached,
+without a request. ``reconcile review FLAG`` contacts the site only when
+you press ``F5``. Run them in that order: ``resolve``, ``link-entries``,
+``review``. The flags and the workflow are in
 :doc:`/overview/command_reconcile`.
 
 ``--verbose`` on ``settings`` adds a line with the number of settings.
@@ -43,6 +47,6 @@ Next Steps
 ----------
 
 1. :doc:`/overview/usage` for ``version`` and ``settings``.
-2. :doc:`/overview/command_reconcile` for ``reconcile resolve`` and
-   ``reconcile review``.
+2. :doc:`/overview/command_reconcile` for ``reconcile resolve``,
+   ``reconcile link-entries``, and ``reconcile review``.
 3. :doc:`/overview/configuration` for settings files.

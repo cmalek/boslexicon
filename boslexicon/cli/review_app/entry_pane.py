@@ -108,7 +108,8 @@ _CLOSERS = ",.;:!?)]"
 #: Wording shown for each :class:`EntryView` problem value.
 _PROBLEM_MESSAGES = {
     PROBLEM_NO_ENTRY_RECORDED: (
-        "No site entry is recorded for this line. Press F5 to set the look-up key."
+        "No site entry is recorded for this line. Press F5 to look it up, "
+        "or run `boslexicon reconcile link-entries FLAG`."
     ),
     PROBLEM_NOT_CACHED: "The site page for this entry is not cached yet.",
     PROBLEM_UNREADABLE: "The cached site page could not be read.",

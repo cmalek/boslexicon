@@ -2,8 +2,8 @@ Using the Command Line Interface
 ================================
 
 The installed commands are ``version``, ``settings``, and ``reconcile``. See
-:doc:`/overview/command_reconcile` for the ``reconcile resolve`` and
-``reconcile review`` commands.
+:doc:`/overview/command_reconcile` for the ``reconcile resolve``,
+``reconcile link-entries``, and ``reconcile review`` commands.
 
 Getting Help
 ------------
@@ -15,6 +15,7 @@ Getting Help
     boslexicon settings --help
     boslexicon reconcile --help
     boslexicon reconcile resolve --help
+    boslexicon reconcile link-entries --help
     boslexicon reconcile review --help
 
 Command Structure
@@ -101,7 +102,7 @@ flag, verbose flag, and print format from the command line, not from
 ``quiet_mode``, ``enable_colors``, ``log_level``, or ``log_file``.
 
 ``reconcile resolve`` and ``reconcile review`` also take ``--data-file``
-and ``--state-dir``. See :doc:`/overview/command_reconcile`.
+and ``--state-dir``; ``reconcile link-entries`` takes only ``--state-dir``. See :doc:`/overview/command_reconcile`.
 
 Configuration
 -------------

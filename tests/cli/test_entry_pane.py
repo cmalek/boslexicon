@@ -165,6 +165,13 @@ def test_no_entry_messages(problem, needle):
     assert needle in render_no_entry(problem).plain
 
 
+def test_no_entry_recorded_offers_f5_and_link_entries():
+    plain = render_no_entry("no entry recorded").plain
+    assert "Press F5 to look it up" in plain
+    assert "boslexicon reconcile link-entries FLAG" in plain
+    assert "set the look-up key" not in plain
+
+
 def test_no_entry_messages_are_distinct_and_unknown_does_not_raise():
     messages = {render_no_entry(problem).plain for problem in PROBLEMS}
     assert len(messages) == len(PROBLEMS)

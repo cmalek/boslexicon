@@ -6,11 +6,12 @@ Reconcile flags
 This page is the user guide for that command. The ADR is the decision
 record.
 
-The group has two commands. Both take one flag argument.
+The group has three commands. Each takes one flag argument.
 
 .. code-block:: bash
 
     boslexicon reconcile resolve FLAG
+    boslexicon reconcile link-entries FLAG
     boslexicon reconcile review FLAG
 
 The flag is one of ``UNCERTAIN``, ``ILLEGIBLE``, ``ILLIGIBLE``, ``ILLEGABLE``,
@@ -23,11 +24,15 @@ The workflow
 1. ``resolve`` walks every occurrence of the flag in ``data/oe_bt.txt``.
    It writes a gap only when the copies on bosworthtoller.com agree.
    Every other occurrence is a row in ``reconcile/ledger.json``.
-2. ``review`` opens that flag's ledger rows on one two-pane screen. You
+2. ``link-entries`` links each ledger row that has no entry pages to the
+   cached pages that hold its search words, so ``review`` can show the
+   site entry beside the line without a request. Run it once after
+   ``resolve``; it never opens the network.
+3. ``review`` opens that flag's ledger rows on one two-pane screen. You
    edit a snippet of the raw line beside the parsed bosworthtoller.com
    entry, and a save writes the whole line with only that snippet
    changed. ``Ctrl+N`` leaves the row. Quit writes nothing.
-3. A later ``resolve`` of the same flag snapshots the file as it stands
+4. A later ``resolve`` of the same flag snapshots the file as it stands
    then. Rows still in the ledger are not fetched again. A repair
    recorded while the run was ``running`` is not fetched again either.
 
@@ -90,6 +95,19 @@ Successful means the gate wrote the file. Failed means a ledger row for
 a start occurrence of this flag is still present. Attempted is
 successful plus failed plus repairs. Repairs are counted and are not a
 separate label on that line.
+
+What ``link-entries`` does
+--------------------------
+
+Rows written before entry ids existed, and rows whose search found no
+page, record no entry pages, so ``review`` shows ``no entry recorded`` on
+them. ``link-entries`` reads the cached entry pages under
+``reconcile/cache/`` and gives each row that has no ids, and stores query
+words, every cached page whose search text holds all of those words
+(macrons read as acutes, ``ð`` and ``þ`` as one letter). Rows that
+already have ids are left alone. It prints ``linked N of M rows`` and
+takes the same lock as ``resolve`` and ``review``. It sends no request.
+A row it cannot link can still be looked up with ``F5`` in ``review``.
 
 What ``review`` does
 --------------------
@@ -208,10 +226,16 @@ Fetching with ``F5``
 ~~~~~~~~~~~~~~~~~~~~
 
 A row records the entry pages its failed judgment fetched, and the left
-pane shows them from the cache. A row with none shows ``no entry recorded``.
-``F5`` sends one search for the record key and keeps the result pages whose
-headword matches it once macrons, acutes, hyphens, and case are removed and
-``ð`` is read as ``þ``. It writes their ids onto the row and caches the
+pane shows them from the cache. A row with none shows ``no entry recorded``;
+run ``link-entries`` first, or press ``F5``. ``F5`` sends one headword
+search for the line's own headword, the first ``<B>`` span after the record
+key (cut at its first comma, semicolon, colon, or full stop, with macrons
+sent as acutes), or for the record key when the line has no such span. It
+keeps the result pages whose headword matches that headword or the record
+key once macrons, acutes, hyphens, spaces, and case are removed, ``æ`` is
+read as ``ae``, ``þ`` and ``ð`` as ``th``, ``œ`` as ``oe``, and the marks
+``( ) [ ] ? = '`` are dropped. So the key ``aefdyne`` finds the entry
+``æf-dȳne``. It writes their ids onto the row and caches the
 pages. It goes through the same fetcher as ``resolve``, with the same user
 agent, wait, and cache settings, so a lookup takes several seconds. It runs
 in the background with a status in the header, and a save waits until it
@@ -224,7 +248,16 @@ A save writes only when the raw line occurs in the file exactly once, the
 snippet does not contain the flag being fixed, the snippet has no line
 break, and the line count and the final newline stay as they are. A
 different flag may remain in the snippet. Each refusal is shown in words
-(``flag``, ``newline``, or ``file``) and keeps what you typed.
+(``flag``, ``newline``, or ``file``) and keeps what you typed. A save for a
+line that is no longer the current one is refused as ``stale``, and the
+screen is redrawn on the current line.
+
+If the data file is written but the ledger cannot be updated, for example
+when the disk fills, the status says the file was written and the ledger
+was not. The screen moves on, because that line's rows no longer match the
+file. Run ``resolve`` again to repair the ledger, and do not save that line
+again. Any other failed save says the data file was not changed and keeps
+what you typed.
 
 A save clears every flag its window covered. The remaining ledger rows on
 that line are re-keyed to the new line, with their offsets shifted by the
@@ -241,10 +274,11 @@ saved at 0, so a skipped row is remaining again. Quit writes nothing.
 When the ledger for that flag is empty, or every row has been dealt with,
 the header says ``nothing left to review``.
 
-The two commands cannot run at the same time
----------------------------------------------
+The commands cannot run at the same time
+----------------------------------------
 
-``resolve`` and ``review`` both take ``reconcile/reconcile.lock`` with a
+``resolve``, ``link-entries``, and ``review`` all take
+``reconcile/reconcile.lock`` with a
 non-blocking exclusive flock and write this process's pid in the file. If another live process
 holds the lock, the command prints ``reconcile lock held by process N``
 and exits 1. A dead pid, a non-integer, or an empty file is overwritten
@@ -322,7 +356,8 @@ environment names ``BOSLEXICON_BOSWORTH_TOLLER_USER_AGENT``,
 ``BOSLEXICON_BOSWORTH_TOLLER_WAIT_SECONDS``, and
 ``BOSLEXICON_BOSWORTH_TOLLER_CACHE_DIR``.
 
-``resolve`` and ``review`` each take ``--data-file`` and ``--state-dir``.
+``resolve`` and ``review`` each take ``--data-file`` and ``--state-dir``;
+``link-entries`` takes only ``--state-dir``.
 ``--data-file`` defaults to ``data/oe_bt.txt`` at the repository root and
 must name an existing file. ``--state-dir`` defaults to ``reconcile/`` at
 the repository root. That directory holds ``ledger.json``, ``run.json``,
