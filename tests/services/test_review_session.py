@@ -526,3 +526,124 @@ def test_pasted_tab_saves_but_other_breaks_are_refused(tmp_path: Path) -> None:
         assert _snapshot(tmp_path, session) == before
     assert session.save(_fix(step.snippet) + "\t").ok
 
+
+def _crash_after_file_write(
+    monkeypatch: pytest.MonkeyPatch, session: ReviewSession
+) -> str:
+    """
+    Save the current step, with the ledger write failing after the file's.
+
+    ``record_splice`` saves ``run.json`` first and ``ledger.json`` second,
+    so the run file is updated and the ledger is left as it was.
+
+    Returns:
+        The new line the data file now holds.
+
+    """
+    step = session.current
+    assert step is not None
+
+    def boom(*_args: object) -> None:
+        msg = "disk went away"
+        raise OSError(msg)
+
+    monkeypatch.setattr(ledger, "_save_ledger", boom)
+    with pytest.raises(OSError, match="disk went away"):
+        session.save(_fix(step.snippet))
+    monkeypatch.undo()
+    return session.data_file.read_text(encoding="utf-8").splitlines()[0]
+
+
+def test_crash_after_file_write_before_ledger_write(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    raw = _line("alpha", [700])
+    other = _line("beta", [700])
+    pending = _line("gamma", [700])
+    rows = [_row(raw, 700), _row(other, 700)]
+    session = _session(tmp_path, [raw, other, pending], rows)
+    # ``pending`` is a start instance with no row yet, so the run stays running.
+    start = (*(row.instance for row in rows), ledger.Instance(pending, 700))
+    ledger._save_run(
+        tmp_path,
+        ledger.Run(flag=FLAG, status="running", start=start, successes=(), repairs=()),
+    )
+    new_line = _crash_after_file_write(monkeypatch, session)
+    assert new_line != raw
+
+    # The file moved on; the ledger did not.
+    assert [row.raw_line for row in failures_for(tmp_path, FLAG)] == [raw, other]
+
+    fresh = ReviewSession(session.data_file, tmp_path, FLAG)
+    step = fresh.current
+    assert step is not None
+    assert [row.raw_line for row in step.failures] == [other]
+    assert step.line_number == 2
+    assert fresh.remaining == 1
+    fresh.skip()
+    assert fresh.current is None
+    assert (fresh.remaining, fresh.skipped) == (0, 1)
+
+    data_lines = session.data_file.read_text(encoding="utf-8").splitlines()
+    instances = [
+        ledger.Instance(line, line.index(FLAG)) for line in data_lines if FLAG in line
+    ]
+    opened = ledger.open_run(tmp_path, FLAG, instances)
+    assert opened.must_exit is False
+    assert opened.to_fetch == (ledger.Instance(pending, 700),)
+    run = ledger._load_run(tmp_path)
+    assert run is not None
+    assert run.status == "running"
+    assert run.repairs == (ledger.Instance(raw, 700),)
+    assert [row.raw_line for row in failures_for(tmp_path, FLAG)] == [other]
+
+
+def test_crashed_save_on_one_of_two_flags_drops_the_other_as_a_repair(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """
+    Known, accepted cost of a crash between the two writes.
+
+    The save cleared the flag at offset 300 and rewrote the line, but the
+    ledger still holds both rows under the old line. Neither row is
+    offered, and ``open_run`` drops both as repairs, though the flag at
+    offset 1200 is still in the file. The next ``resolve`` run finds it as
+    a fresh instance and judges it again.
+    """
+    raw = _line("alpha", [300, 1200], length=2000)
+    pending = _line("gamma", [700])
+    rows = [_row(raw, 300), _row(raw, 1200)]
+    session = _session(tmp_path, [raw, pending], rows)
+    ledger._save_run(
+        tmp_path,
+        ledger.Run(
+            flag=FLAG,
+            status="running",
+            start=(*(row.instance for row in rows), ledger.Instance(pending, 700)),
+            successes=(),
+            repairs=(),
+        ),
+    )
+    step = session.current
+    assert step is not None
+    assert [row.offset for row in step.failures] == [300]
+    new_line = _crash_after_file_write(monkeypatch, session)
+    assert new_line.count(FLAG) == 1
+
+    fresh = ReviewSession(session.data_file, tmp_path, FLAG)
+    assert fresh.current is None
+    assert fresh.remaining == 0
+
+    opened = ledger.open_run(
+        tmp_path,
+        FLAG,
+        [
+            ledger.Instance(new_line, new_line.index(FLAG)),
+            ledger.Instance(pending, 700),
+        ],
+    )
+    run = ledger._load_run(tmp_path)
+    assert run is not None
+    assert set(run.repairs) == {ledger.Instance(raw, 300), ledger.Instance(raw, 1200)}
+    assert failures_for(tmp_path, FLAG) == ()
+    assert opened.to_fetch == (ledger.Instance(pending, 700),)
