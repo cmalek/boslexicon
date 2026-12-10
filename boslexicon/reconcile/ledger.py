@@ -173,13 +173,17 @@ def _run_path(directory: Path) -> Path:
     return directory / RUN_FILENAME
 
 
-def _atomic_write_text(path: Path, text: str) -> None:
+def atomic_write_text(path: Path, text: str) -> None:
     """
     Write `text` to `path` by writing a temporary file in `path`'s own
     directory and renaming it over `path`.
 
     This never leaves a half-written `path`: a reader sees either the
     old content or the new content.
+
+    Args:
+        path: The file to replace. Its directory must exist.
+        text: The new content, written as UTF-8.
 
     Side Effects:
         Writes a temporary file in `path`'s directory, then replaces
@@ -275,7 +279,7 @@ def _save_ledger(directory: Path, failures: Sequence[Failure]) -> None:
     text = json.dumps(
         [_failure_to_dict(f) for f in failures], indent=2, ensure_ascii=False
     )
-    _atomic_write_text(_ledger_path(directory), text)
+    atomic_write_text(_ledger_path(directory), text)
 
 
 def _load_run(directory: Path) -> Run | None:
@@ -289,7 +293,7 @@ def _load_run(directory: Path) -> Run | None:
 
 def _save_run(directory: Path, run: Run) -> None:
     text = json.dumps(_run_to_dict(run), indent=2, ensure_ascii=False)
-    _atomic_write_text(_run_path(directory), text)
+    atomic_write_text(_run_path(directory), text)
 
 
 def _accounted_for(run: Run, ledger: Sequence[Failure]) -> set[Instance]:

@@ -14,11 +14,14 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from boslexicon.reconcile.edit import splice_line
 from boslexicon.reconcile.ledger import (
     LEDGER_FILENAME,
     Failure,
     Instance,
+    atomic_write_text,
     failures_for,
+    record_splice,
 )
 from boslexicon.services.review_window import Window, WindowPlanner
 
@@ -181,6 +184,27 @@ class _LedgerRows:
             self._signature = signature
             self._loaded = True
         return self._rows
+
+
+@dataclass(frozen=True)
+class SaveResult:
+    """
+    The result of :meth:`ReviewSession.save`.
+
+    Args:
+        ok: Whether the snippet was written.
+        reason: Why the save was refused (``flag``, ``file`` or
+            ``newline``), or ``None`` on success.
+        dropped: How many ledger rows the save cleared. ``0`` on failure.
+
+    """
+
+    #: Whether the snippet was written.
+    ok: bool
+    #: Why the save was refused, or ``None`` on success.
+    reason: str | None
+    #: How many ledger rows the save cleared.
+    dropped: int
 
 
 @dataclass(frozen=True)
@@ -360,6 +384,51 @@ class ReviewSession:
         self._skips.pop()
         self.reset()
         return True
+
+    def save(self, snippet: str) -> SaveResult:
+        """
+        Write an edited snippet over the current step's window.
+
+        The data file is rewritten atomically, then the ledger is re-keyed.
+        A refusal leaves the data file, the ledger and the current step
+        untouched. On success, widening and whole-line mode are reset and
+        the next step is the saved line's next window, if it still has an
+        unskipped row. ``completed`` rises by the rows the ledger dropped,
+        which includes a row skipped earlier in this session that lies
+        inside the saved window: ``record_splice`` drops every row of the
+        flag in the window, whether or not it was skipped.
+
+        Args:
+            snippet: The text that replaces the current window. It must
+                hold no line break and must not contain the flag.
+
+        Side Effects:
+            On success, rewrites the data file, and may rewrite
+            ``ledger.json`` and ``run.json``.
+
+        Returns:
+            A :class:`SaveResult`. With no current step, the reason is
+            ``file``.
+
+        """
+        step = self.current
+        if step is None:
+            return SaveResult(ok=False, reason="file", dropped=0)
+        old_line = step.failures[0].raw_line
+        start, end = step.window.start, step.window.end
+        text = self.data_file.read_text(encoding="utf-8")
+        edit = splice_line(text, old_line, start, end, snippet, self.flag)
+        if not edit.ok:
+            return SaveResult(ok=False, reason=edit.reason, dropped=0)
+        new_line = old_line[:start] + snippet + old_line[end:]
+        atomic_write_text(self.data_file, edit.text)
+        dropped = record_splice(
+            self.state_dir, self.flag, old_line, new_line, start, end, snippet
+        )
+        self._completed += dropped
+        self._cursor_line = new_line
+        self.reset()
+        return SaveResult(ok=True, reason=None, dropped=dropped)
 
     def reset(self) -> None:
         """Restore the original planner and the original window."""
