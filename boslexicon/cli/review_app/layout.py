@@ -20,20 +20,22 @@ OE_LETTERS = ("æ", "þ", "ð", "ȝ", "ā", "ē", "ī", "ō", "ū", "ȳ")
 #: Greek letters on the second insert row.
 GREEK_LETTERS = tuple("αβγδεζηθικλμνξοπρστυφχψω")
 
-#: Every key of the screen, in footer order: the F keys first, because a
-#: Mac keyboard may send media functions for them and the footer entry is
-#: then the way to reach them. Every action key is an app-level priority
+#: Every key of the screen, in footer order: save, the F keys and quit
+#: first, so they fit a narrow footer; a Mac keyboard may send media
+#: functions for the F keys, and the footer entry is then the way to reach
+#: them. Every action key is an app-level priority
 #: binding, so it wins over the snippet field's ``TextArea`` keys and over
 #: Textual's command palette (``Ctrl+P``). ``Tab`` and ``Shift+Tab`` are
 #: ordinary bindings, so focus moves as Textual expects.
 REVIEW_BINDINGS: list[BindingType] = [
+    Binding("ctrl+s", "save", "save", priority=True),
     Binding("f2", "previous_entry", "prev entry", priority=True),
     Binding("f3", "next_entry", "next entry", priority=True),
     Binding("f4", "toggle_senses", "senses", priority=True),
     Binding("f5", "lookup", "look up", priority=True),
     Binding("f8", "narrow", "narrow", priority=True),
     Binding("f9", "widen", "widen", priority=True),
-    Binding("ctrl+s", "save", "save", priority=True),
+    Binding("ctrl+q", "quit", "quit", priority=True),
     Binding("ctrl+n", "skip", "skip", priority=True),
     Binding("ctrl+p", "back_to_skipped", "back", priority=True),
     Binding("ctrl+r", "reset", "reset", priority=True),
@@ -41,7 +43,6 @@ REVIEW_BINDINGS: list[BindingType] = [
     Binding("ctrl+o", "open_site", "site", priority=True),
     Binding("tab", "app.focus_next", "pane", key_display="tab"),
     Binding("shift+tab", "app.focus_previous", "pane", key_display="⇧tab"),
-    Binding("ctrl+q", "quit", "quit", priority=True),
 ]
 
 

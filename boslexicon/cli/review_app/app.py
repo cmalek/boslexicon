@@ -19,6 +19,7 @@ from textual.app import App, ComposeResult
 from textual.containers import Horizontal, VerticalScroll
 from textual.widgets import Button, Footer, ProgressBar, Static
 from textual.widgets.text_area import Selection
+from textual.worker import Worker, WorkerState
 
 from boslexicon.cli.review_app.entry_browser import EntryBrowser, EntryProviderLike
 from boslexicon.cli.review_app.header import Counts, render_header, render_reasons
@@ -47,6 +48,15 @@ __all__ = ["REASON_WORDS", "REVIEW_BINDINGS", "EntryProviderLike", "ReviewApp"]
 
 #: The status shown while an ``F5`` lookup runs.
 LOOKING_UP = "looking up…"
+
+#: The status when ``Ctrl+S`` is pressed during a lookup.
+SAVE_WAITS = "lookup running — saving waits until it finishes"
+
+#: The status when ``F5`` is pressed during a lookup.
+STILL_RUNNING = "a lookup is still running"
+
+#: The status line's first message.
+WELCOME = "Ctrl+Q quits"
 
 
 class ReviewApp(App[None], inherit_bindings=False):
@@ -162,7 +172,7 @@ class ReviewApp(App[None], inherit_bindings=False):
         """Apply the theme, show the first step and focus the field."""
         self.register_theme(WYRDCRAEFT_THEME)
         self.theme = WYRDCRAEFT_THEME_NAME
-        self._refresh_step()
+        self._refresh_step(WELCOME)
         self.field.focus()
 
     # Showing a step ------------------------------------------------------
@@ -271,6 +281,11 @@ class ReviewApp(App[None], inherit_bindings=False):
         """Save the field over the current window, or show why not."""
         if self._step is None:
             return
+        if self._busy is not None:
+            # The provider's lookup writes ``ledger.json`` on the worker
+            # thread; a save writes it too, so it waits rather than race.
+            self._set_status(SAVE_WAITS)
+            return
         try:
             result = self._session.save(self.field.text)
         except OSError as exc:
@@ -371,8 +386,19 @@ class ReviewApp(App[None], inherit_bindings=False):
     # Lookup --------------------------------------------------------------
 
     def action_lookup(self) -> None:
-        """Look the row's entry up on a worker thread."""
-        if self._step is None or self._busy is not None:
+        """
+        Look the row's entry up on a worker thread.
+
+        The provider's ``lookup`` may go online and records the ids it finds
+        in ``ledger.json`` from the worker thread, so ``Ctrl+S`` (the only
+        other ledger writer) is refused until it finishes. One lookup runs
+        at a time.
+
+        """
+        if self._step is None:
+            return
+        if self._busy is not None:
+            self._set_status(STILL_RUNNING)
             return
         self._busy = LOOKING_UP
         self._show_header()
@@ -391,7 +417,9 @@ class ReviewApp(App[None], inherit_bindings=False):
         """
         try:
             view = self._entries.lookup(failure, headword)
-        except OSError as exc:
+        except Exception as exc:  # noqa: BLE001
+            # Deliberately broad: an error escaping a worker thread would
+            # leave the lookup marked as running for the rest of the session.
             self._from_thread(self._lookup_failed, str(exc))
             return
         self._from_thread(self._lookup_done, failure, view)
@@ -424,8 +452,9 @@ class ReviewApp(App[None], inherit_bindings=False):
         if self._step is None or self._step.failures[0] != failure:
             self._set_status("lookup finished for a row no longer shown")
             return
-        self._browser.show(view)
-        self._show_entry()
+        if view.entries or not self._browser.count:
+            self._browser.show(view)
+            self._show_entry()
         current = self._session.current
         self._entry_row = None if current is None else current.failures[0]
         found = view.problem or f"{len(view.entries)} found"
@@ -442,6 +471,19 @@ class ReviewApp(App[None], inherit_bindings=False):
         self._busy = None
         self._show_header()
         self._set_status(f"lookup failed: {message}")
+
+    def on_worker_state_changed(self, event: Worker.StateChanged) -> None:
+        """
+        Clear the lookup status if a lookup worker ended without reporting.
+
+        Args:
+            event: The worker's state change.
+
+        """
+        worker = event.worker
+        ended = event.state in {WorkerState.ERROR, WorkerState.CANCELLED}
+        if worker.group == "lookup" and ended and self._busy is not None:
+            self._lookup_failed(str(worker.error or "lookup stopped"))
 
     # Insert row ----------------------------------------------------------
 

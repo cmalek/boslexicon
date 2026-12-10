@@ -21,6 +21,7 @@ from boslexicon.cli.review_app.app import (
     InsertButton,
     ReviewApp,
 )
+from boslexicon.cli.review_app.entry_pane import render_no_entry
 from boslexicon.cli.review_app.reasons import REASON_WORDS
 from boslexicon.cli.review_app.snippet_field import SnippetField
 from boslexicon.models.bt_entry import BTEntry, BTExample, BTInline, BTSense
@@ -431,7 +432,8 @@ def test_no_entry_shows_message_and_screen_still_works(tmp_path) -> None:
             return body, _plain(app, "#header")
 
         body, header = _run(session, scenario, entries)
-        assert body.strip()
+        assert body == render_no_entry(problem).plain
+        assert not body.startswith("No entry to show")
         assert header.startswith("beta")
 
 
@@ -687,3 +689,205 @@ def test_long_line_keeps_key_handling_fast(tmp_path) -> None:
     typed, window = _run(session, scenario)
     assert typed < 2.0
     assert window < 2.0
+
+
+# Lookup failures, races and stale results -----------------------------------
+
+
+class BrokenEntries(FakeEntries):
+    """A provider whose lookup raises a non-OSError the first time."""
+
+    def __init__(self, view: EntryView = NO_ENTRY) -> None:
+        super().__init__(view, found=_view(_entry("000009", "alpha")))
+        self.fail = True
+
+    def lookup(self, failure: Failure, headword: str) -> EntryView:  # noqa: ARG002
+        self.lookups.append(headword)
+        if self.fail:
+            self.fail = False
+            msg = "bad ledger json"
+            raise ValueError(msg)
+        return self.found
+
+
+async def _settle(pilot, app) -> None:
+    await app.workers.wait_for_complete()
+    await pilot.pause()
+    await pilot.pause()
+
+
+def test_a_lookup_error_is_reported_and_f5_works_again(tmp_path) -> None:
+    session = _two_lines(tmp_path)
+    entries = BrokenEntries()
+
+    async def scenario(pilot, app):
+        await pilot.press("f5")
+        await _settle(pilot, app)
+        failed = _status(app), _plain(app, "#header")
+        await pilot.press("f5")
+        await _settle(pilot, app)
+        return failed, str(app.query_one("#entry-pane").border_title)
+
+    (status, header), title = _run(session, scenario, entries)
+    assert status == "lookup failed: bad ledger json"
+    assert "looking up" not in header
+    assert entries.lookups == ["alpha", "alpha"]
+    assert "000009" in title
+
+
+def test_an_oserror_from_lookup_is_reported(tmp_path) -> None:
+    session = _two_lines(tmp_path)
+
+    class DiskFull(FakeEntries):
+        def lookup(self, failure, headword):  # noqa: ARG002
+            msg = "disk full"
+            raise OSError(msg)
+
+    async def scenario(pilot, app):
+        await pilot.press("f5")
+        await _settle(pilot, app)
+        return _status(app), _plain(app, "#header")
+
+    status, header = _run(session, scenario, DiskFull())
+    assert status == "lookup failed: disk full"
+    assert "looking up" not in header
+
+
+def test_ctrl_s_waits_while_a_lookup_runs(tmp_path) -> None:
+    session = _two_lines(tmp_path)
+    before = session.data_file.read_text(encoding="utf-8")
+    gate = threading.Event()
+    entries = FakeEntries(found=_view(_entry("000009", "alpha")), gate=gate)
+
+    async def scenario(pilot, app):
+        field = app.query_one(SnippetField)
+        await pilot.press("f5")
+        await pilot.pause()
+        await pilot.press("f", "i", "x", "ctrl+s")
+        await pilot.pause()
+        during = (
+            _status(app),
+            field.text,
+            session.data_file.read_text(encoding="utf-8"),
+            session.completed,
+        )
+        gate.set()
+        await _settle(pilot, app)
+        await pilot.press("ctrl+s")
+        await pilot.pause()
+        return during, _status(app), session.completed
+
+    (status, text, data, completed), after, saved = _run(session, scenario, entries)
+    gate.set()
+    assert status == "lookup running — saving waits until it finishes"
+    assert "fix" in text
+    assert FLAG not in text
+    assert data == before
+    assert completed == 0
+    assert after == "saved — 1 cleared"
+    assert saved == 1
+
+
+def test_f5_while_a_lookup_runs_says_so(tmp_path) -> None:
+    session = _two_lines(tmp_path)
+    gate = threading.Event()
+    entries = FakeEntries(found=_view(_entry("000009", "alpha")), gate=gate)
+
+    async def scenario(pilot, app):
+        await pilot.press("f5")
+        await pilot.pause()
+        await pilot.press("ctrl+n", "f5")
+        await pilot.pause()
+        status = _status(app)
+        gate.set()
+        await _settle(pilot, app)
+        return status
+
+    status = _run(session, scenario, entries)
+    gate.set()
+    assert status == "a lookup is still running"
+    assert entries.lookups == ["alpha"]
+
+
+def test_a_stale_lookup_result_does_not_overwrite_the_pane(tmp_path) -> None:
+    session = _two_lines(tmp_path)
+    gate = threading.Event()
+    entries = FakeEntries(
+        _view(_entry("000001", "ān")), found=_view(_entry("000009", "alpha")), gate=gate
+    )
+
+    async def scenario(pilot, app):
+        await pilot.press("f5")
+        await pilot.pause()
+        await pilot.press("ctrl+n")
+        await pilot.pause()
+        gate.set()
+        await _settle(pilot, app)
+        return (
+            _status(app),
+            str(app.query_one("#entry-pane").border_title),
+            _plain(app, "#header"),
+        )
+
+    status, title, header = _run(session, scenario, entries)
+    gate.set()
+    assert status == "lookup finished for a row no longer shown"
+    assert "000001" in title
+    assert header.startswith("beta")
+    assert "looking up" not in header
+
+
+def test_an_empty_lookup_keeps_the_cached_entries(tmp_path) -> None:
+    session = _two_lines(tmp_path)
+    entries = FakeEntries(
+        _view(_entry("000001", "ān")), found=EntryView((), (), "no entry found")
+    )
+
+    async def scenario(pilot, app):
+        await pilot.press("f5")
+        await _settle(pilot, app)
+        return _status(app), str(app.query_one("#entry-pane").border_title)
+
+    status, title = _run(session, scenario, entries)
+    assert status == "lookup: no entry found"
+    assert "000001" in title
+
+
+def test_a_lookup_problem_replaces_a_problem_pane(tmp_path) -> None:
+    session = _two_lines(tmp_path)
+    entries = FakeEntries(found=EntryView((), (), "no entry found"))
+
+    async def scenario(pilot, app):
+        await pilot.press("f5")
+        await _settle(pilot, app)
+        return _status(app), _plain(app, "#entry")
+
+    status, body = _run(session, scenario, entries)
+    assert status == "lookup: no entry found"
+    assert body == render_no_entry("no entry found").plain
+
+
+def test_ctrl_q_quits_is_in_the_first_status_line(tmp_path) -> None:
+    session = _two_lines(tmp_path)
+
+    async def scenario(_pilot, app):
+        return _status(app)
+
+    assert "Ctrl+Q quits" in _run(session, scenario)
+
+
+def test_save_f_keys_and_quit_fit_the_footer_at_100_columns(tmp_path) -> None:
+    session = _two_lines(tmp_path)
+    must_show = {"ctrl+s", "f2", "f3", "f4", "f5", "f8", "f9", "ctrl+q"}
+
+    async def scenario(_pilot, app):
+        footer = app.query_one(Footer)
+        width = app.size.width
+        return {
+            key.key
+            for key in footer.query(FooterKey)
+            if key.region.width > 0 and key.region.right <= width
+        }
+
+    visible = _run(session, scenario, size=(100, 30))
+    assert must_show <= visible

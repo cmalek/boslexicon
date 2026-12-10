@@ -48,6 +48,10 @@ class EntryProviderLike(Protocol):
         """
         Look the row's entry up by headword; may go online and block.
 
+        The app calls this on a worker thread. The real provider records
+        the ids it finds in ``ledger.json`` from that thread, so the app
+        refuses a save (the other ledger writer) until the lookup returns.
+
         Args:
             failure: The ledger row on show.
             headword: The headword token to search for.
