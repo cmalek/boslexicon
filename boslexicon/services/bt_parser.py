@@ -13,8 +13,11 @@ from lxml import etree, html
 from ..models.bt_entry import (
     BTEntry,
     BTExample,
+    BTGrammar,
     BTInline,
+    BTLink,
     BTSense,
+    BTVariant,
     BTWordCategory,
 )
 
@@ -249,6 +252,23 @@ class _PageParser:
             return None
         return BTSense(label="", definition=out, examples=examples, children=[])
 
+    def _grammar(self) -> BTGrammar | None:
+        box = self._first("section", "btd--entry-grammar")
+        if box is None:
+            return None
+        variants = [
+            BTVariant(text=_text(span), full=span.get("data-full") or "")
+            for span in box.xpath(f".//span[{_has_class('variant')}]")
+        ]
+        return BTGrammar(text=_text(box), variants=variants)
+
+    def _wright(self) -> list[BTLink]:
+        links = self._root.xpath(
+            "//section[contains(div[@class='btd--entry-section-title'], "
+            "\"Wright\")]//a[@href]"
+        )
+        return [BTLink(name=_text(a), url=a.get("href")) for a in links]
+
     def _preface(self, body: html.HtmlElement) -> str | None:
         wrapper = body.xpath("./div")
         if not wrapper or not len(wrapper[0]):
@@ -285,6 +305,8 @@ class _PageParser:
             entry_id=self._entry_id,
             headword=headword,
             categories=self._categories(),
+            grammar=self._grammar(),
+            wright=self._wright(),
             preface=self._preface(body),
             senses=senses,
             warnings=self._warnings,

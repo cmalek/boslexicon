@@ -8,7 +8,9 @@ from boslexicon.models.bt_entry import (
     BTEntry,
     BTExample,
     BTInline,
+    BTLink,
     BTSense,
+    BTVariant,
     BTWordCategory,
 )
 from boslexicon.services.bt_parser import BTEntryParser, BTParseError
@@ -217,3 +219,17 @@ def test_citation_and_equivalent_spans_000465() -> None:
     assert any(i.kind == "equivalent" for d in definitions for i in d)
     examples = all_examples(senses)
     assert any(i.kind == "citation" for e in examples for i in e.original)
+
+
+def test_grammar_and_wright_000465() -> None:
+    entry = parse("000465")
+    assert entry.grammar is not None
+    assert entry.grammar.variants == [BTVariant(text="an", full="æftergengan")]
+    assert "genga goer" in entry.grammar.text
+    assert entry.wright == [BTLink(name="§567;", url="/000465#wright-pp318")]
+
+
+def test_no_grammar_is_none() -> None:
+    entry = parse("051647")
+    assert entry.grammar is None
+    assert entry.wright == []
