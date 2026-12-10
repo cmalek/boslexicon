@@ -65,6 +65,44 @@ FLAGS: tuple[str, ...] = (
     "HEBREW",
 )
 
+#: Characters of the raw line kept on each side of the flag in the resolve log.
+_LOG_RADIUS = 40
+
+
+def progress_line(raw_line: str, offset: int, flag: str, current: Counts) -> str:
+    """
+    One resolve log line: the lemma, the flag with surrounding raw text,
+    and the run counts.
+
+    Args:
+        raw_line: The dictionary line that holds this occurrence.
+        offset: The index of `flag` in `raw_line`.
+        flag: The flag text at `offset`.
+        current: The counts after this occurrence was judged.
+
+    Returns:
+        A single line. The lemma is the raw text before the first ``@``,
+        or `raw_line` when it has none. The snippet keeps
+        :data:`_LOG_RADIUS` characters on each side of `flag`, with
+        ``...`` where the line continues past that window.
+
+    """
+    at = raw_line.find("@")
+    lemma = raw_line[:at] if at != -1 else raw_line
+    start = max(0, offset - _LOG_RADIUS)
+    end = min(len(raw_line), offset + len(flag) + _LOG_RADIUS)
+    snippet = raw_line[start:end].replace("\n", " ")
+    if start > 0:
+        snippet = f"...{snippet}"
+    if end < len(raw_line):
+        snippet = f"{snippet}..."
+    return (
+        f"{lemma}    {snippet}    "
+        f"Attempted: {current.attempted}  "
+        f"Successful: {current.successful}  "
+        f"Failed: {current.failed}"
+    )
+
 
 def _repo_root() -> Path:
     # boslexicon/reconcile/resolve.py -> boslexicon/reconcile ->
@@ -394,7 +432,7 @@ def run_resolve(
         A :class:`ResolveOutcome`.
 
     """
-    console = console if console is not None else Console()
+    console = console if console is not None else Console(soft_wrap=True)
     data_file = Path(data_file)
     state_dir = Path(state_dir)
     active_transport: Transport = (
@@ -453,9 +491,9 @@ def run_resolve(
 
             current = counts(state_dir, flag)
             console.print(
-                f"Attempted: {current.attempted}  "
-                f"Successful: {current.successful}  "
-                f"Failed: {current.failed}"
+                progress_line(instance.raw_line, instance.offset, flag, current),
+                markup=False,
+                highlight=False,
             )
 
         return ResolveOutcome(exited=False, counts=counts(state_dir, flag))

@@ -81,11 +81,14 @@ A line that contains the flag more than once is searched and then left for
 ``review``. The file is not written. The ledger reason is ``shared-line``.
 
 The Rich log prints ``Started:`` once. That number is the original run's
-start count, including on a resume. After each occurrence it prints
-``Attempted:``, ``Successful:``, and ``Failed:``. Successful means the
-gate wrote the file. Failed means a ledger row for a start occurrence of
-this flag is still present. Attempted is successful plus failed plus
-repairs. Repairs are counted and are not a fourth label on that line.
+start count, including on a resume. After each occurrence it prints the
+lemma (the raw text before the first ``@``), then the raw text around
+the flag (40 characters on each side, with ``...`` where the line
+continues), then ``Attempted:``, ``Successful:``, and ``Failed:``.
+Successful means the gate wrote the file. Failed means a ledger row for
+a start occurrence of this flag is still present. Attempted is
+successful plus failed plus repairs. Repairs are counted and are not a
+separate label on that line.
 
 What ``review`` does
 --------------------

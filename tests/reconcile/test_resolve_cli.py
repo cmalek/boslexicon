@@ -19,6 +19,7 @@ from boslexicon.cli.cli import cli
 from boslexicon.reconcile import resolve as resolve_module
 from boslexicon.reconcile.fetch import Response, entry_url, search_url
 from boslexicon.reconcile.ledger import (
+    Counts,
     Failure,
     Instance,
     append_failure,
@@ -27,7 +28,7 @@ from boslexicon.reconcile.ledger import (
 )
 from boslexicon.reconcile.lock import acquire
 from boslexicon.reconcile.query import choose_query
-from boslexicon.reconcile.resolve import opening_tokens
+from boslexicon.reconcile.resolve import opening_tokens, progress_line
 
 FLAG = "UNCERTAIN"
 OTHER_FLAG = "ILLEGIBLE"
@@ -173,6 +174,9 @@ class TestResolveAgreement:
         )
 
         assert result.exit_code == 0, result.output
+        assert "alpha UNCERTAIN omega" in result.output
+        assert "Attempted: 1" in result.output
+        assert "Successful: 1" in result.output
         assert data_file.read_text(encoding="utf-8") == "alpha  omega\n"
 
         run_record = _read_json(state_dir / "run.json")
@@ -715,3 +719,26 @@ class TestResolveLock:
 
         assert result.exit_code == 0, result.output
         assert not (state_dir / "reconcile.lock").exists()
+
+
+class TestProgressLine:
+    """The resolve log names the lemma and the flag's raw neighborhood."""
+
+    def test_long_line_shows_the_lemma_and_clips_the_snippet(self):
+        left = "aaaa " * 20
+        right = "bbbb " * 20
+        body = f"{left}UNCERTAIN{right}"
+        raw_line = f"ac@{body}@ac"
+        offset = raw_line.index(FLAG)
+        text = progress_line(
+            raw_line,
+            offset,
+            FLAG,
+            Counts(started=3, successful=1, failed=1, repairs=0, attempted=2),
+        )
+
+        assert text.startswith("ac    ...")
+        assert text.endswith("...    Attempted: 2  Successful: 1  Failed: 1")
+        assert f"...{raw_line[offset - 40 : offset + len(FLAG) + 40]}..." in text
+        assert left not in text
+        assert right not in text
