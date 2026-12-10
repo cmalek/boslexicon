@@ -1,0 +1,203 @@
+"""
+Supply the review screen with the parsed entry pages for one ledger row.
+
+Reading cached pages, parsing them and matching senses is offline work.
+Looking an entry up by headword goes through :class:`EntryLookup` and is a
+separate, explicit step. Nothing here imports a UI toolkit.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, replace
+from typing import TYPE_CHECKING
+
+from boslexicon.reconcile.fetch import resolve_cache_dir
+from boslexicon.reconcile.ledger import set_entry_ids
+from boslexicon.services.bt_parser import BTParseError
+from boslexicon.services.sense_match import SenseMatcher
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+    from boslexicon.models.bt_entry import BTEntry
+    from boslexicon.reconcile.ledger import Failure
+    from boslexicon.services.bt_parser import BTEntryParser
+    from boslexicon.services.entry_lookup import EntryLookup
+    from boslexicon.services.sense_match import SenseMatch
+
+#: The row names no entry id, and no lookup has been made.
+PROBLEM_NO_ENTRY_RECORDED = "no entry recorded"
+#: No page named by the row is in the cache.
+PROBLEM_NOT_CACHED = "page not cached"
+#: No page named by the row could be read and parsed.
+PROBLEM_UNREADABLE = "unreadable page"
+#: The headword lookup failed (network, cache write, or page decoding).
+PROBLEM_LOOKUP_FAILED = "lookup failed"
+#: The headword lookup ran and found no matching page.
+PROBLEM_NO_ENTRY_FOUND = "no entry found"
+
+#: Every value :attr:`EntryView.problem` can take besides ``None``.
+PROBLEMS = (
+    PROBLEM_NO_ENTRY_RECORDED,
+    PROBLEM_NOT_CACHED,
+    PROBLEM_UNREADABLE,
+    PROBLEM_LOOKUP_FAILED,
+    PROBLEM_NO_ENTRY_FOUND,
+)
+
+
+@dataclass(frozen=True)
+class EntryView:
+    """
+    The entries to show beside one ledger row.
+
+    Args:
+        entries: The parsed pages that could be read, in the row's order.
+        matches: One :class:`SenseMatch` per entry, in the same order.
+        problem: ``None`` when at least one page was read; otherwise one
+            of :data:`PROBLEMS`.
+
+    """
+
+    #: The parsed pages that could be read.
+    entries: tuple[BTEntry, ...]
+    #: One sense match per entry, same order as `entries`.
+    matches: tuple[SenseMatch, ...]
+    #: Why there is nothing to show, or ``None``.
+    problem: str | None
+
+
+class EntryProvider:
+    """
+    Build an :class:`EntryView` for a ledger row, offline or by lookup.
+
+    Args:
+        parser: Parses cached entry pages.
+        lookup: Finds entry ids by headword; only :meth:`lookup` uses it.
+        cache_dir: Where entry pages are cached as ``<id>.html``.
+        state_dir: Where ``ledger.json`` lives.
+
+    """
+
+    def __init__(
+        self,
+        parser: BTEntryParser,
+        lookup: EntryLookup,
+        *,
+        cache_dir: Path,
+        state_dir: Path,
+    ) -> None:
+        """
+        Store the collaborators; nothing is read until a method is called.
+
+        Args:
+            parser: Parses cached entry pages.
+            lookup: Finds entry ids by headword.
+
+        Keyword Args:
+            cache_dir: Where entry pages are cached.
+            state_dir: Where ``ledger.json`` lives.
+
+        """
+        #: Parses cached entry pages.
+        self._parser = parser
+        #: Finds entry ids by headword.
+        self._lookup = lookup
+        #: Where entry pages are cached.
+        self._cache_dir = resolve_cache_dir(cache_dir)
+        #: Where ``ledger.json`` lives.
+        self._state_dir = state_dir
+        #: Scores each entry against a row's query words.
+        self._matcher = SenseMatcher()
+
+    def for_row(self, failure: Failure) -> EntryView:
+        """
+        Read and parse the cached pages `failure` names. Never goes online.
+
+        Args:
+            failure: The ledger row to show.
+
+        Returns:
+            The readable entries with one sense match each and
+            ``problem=None``. When no page is readable, no entries and a
+            problem: ``"no entry recorded"`` for a row without ids,
+            ``"page not cached"`` when every page is missing, otherwise
+            ``"unreadable page"``.
+
+        """
+        if not failure.entry_ids:
+            return EntryView((), (), PROBLEM_NO_ENTRY_RECORDED)
+        entries: list[BTEntry] = []
+        unreadable = False
+        for entry_id in failure.entry_ids:
+            path = self._cache_dir / f"{entry_id}.html"
+            if not path.is_file():
+                continue
+            entry = self._read(path, entry_id)
+            if entry is None:
+                unreadable = True
+            else:
+                entries.append(entry)
+        if entries:
+            matches = tuple(
+                self._matcher.match(entry, failure.query_words) for entry in entries
+            )
+            return EntryView(tuple(entries), matches, None)
+        problem = PROBLEM_UNREADABLE if unreadable else PROBLEM_NOT_CACHED
+        return EntryView((), (), problem)
+
+    def lookup(self, failure: Failure, headword: str) -> EntryView:
+        """
+        Find the entries for `headword`, record them on the row, show them.
+
+        This runs on a worker thread in the app. It does not take the
+        reconcile pid lock; the caller must already hold it, because
+        :func:`~boslexicon.reconcile.ledger.set_entry_ids` takes no lock.
+
+        Args:
+            failure: The ledger row to update.
+            headword: The headword token to search for.
+
+        Side Effects:
+            Sends a search and caches fetched pages; when ids are found,
+            rewrites ``ledger.json`` with them on every row sharing the
+            instance.
+
+        Raises:
+            OSError: The ledger could not be written after ids were found.
+
+        Returns:
+            :meth:`for_row` of the updated row; ``"lookup failed"`` when
+            the search failed, ``"no entry found"`` (nothing written) when
+            no page's headword matched.
+
+        """
+        try:
+            ids = self._lookup.find(headword)
+        except Exception:  # noqa: BLE001
+            # Deliberately broad: besides LookupFailed, find() can let
+            # OSError (cache write) or UnicodeDecodeError escape, and an
+            # uncaught error on the worker thread would take the screen down.
+            return EntryView((), (), PROBLEM_LOOKUP_FAILED)
+        if not ids:
+            return EntryView((), (), PROBLEM_NO_ENTRY_FOUND)
+        set_entry_ids(self._state_dir, failure.instance, ids)
+        return self.for_row(replace(failure, entry_ids=tuple(ids)))
+
+    def _read(self, path: Path, entry_id: str) -> BTEntry | None:
+        """
+        Read and parse one cached page.
+
+        Args:
+            path: The cache file.
+            entry_id: The page's six-digit id.
+
+        Returns:
+            The entry, or ``None`` when the file cannot be read as UTF-8
+            or does not parse.
+
+        """
+        try:
+            return self._parser.parse(path.read_text(encoding="utf-8"), entry_id)
+        except (BTParseError, UnicodeDecodeError, OSError):
+            return None
