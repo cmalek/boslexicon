@@ -1,0 +1,49 @@
+"""
+Text folds for comparing Old English spellings.
+
+Two folds, because they answer different questions. :func:`fold_headword`
+ignores hyphens and spaces, so ``ge-hende`` equals ``gehende``.
+:func:`fold_text` keeps them, so matching query words against sense text
+never glues words together across a word boundary. This module imports
+nothing from :mod:`boslexicon.reconcile`, so that package can import it.
+"""
+
+from __future__ import annotations
+
+import unicodedata
+
+#: Folds ``ð``, ``Ð``, ``þ``, and ``Þ`` to one character, so the site is
+#: treated as matching either one. No other letter is folded by this table.
+ETH_THORN_FOLD = str.maketrans({"ð": "þ", "Ð": "þ", "þ": "þ", "Þ": "þ"})
+
+
+def fold_text(text: str) -> str:
+    """
+    Fold `text` for matching: no accents, no case, ``ð`` read as ``þ``.
+
+    Args:
+        text: Any text.
+
+    Returns:
+        `text` decomposed (NFD), stripped of combining marks, lowercased,
+        with ``ð`` read as ``þ``. Spaces and hyphens are kept.
+
+    """
+    decomposed = unicodedata.normalize("NFD", text)
+    bare = "".join(ch for ch in decomposed if not unicodedata.combining(ch))
+    return bare.lower().translate(ETH_THORN_FOLD)
+
+
+def fold_headword(text: str) -> str:
+    """
+    Fold a headword so spellings that differ only in hyphens, spaces,
+    accents, or case compare equal.
+
+    Args:
+        text: A headword or a search token.
+
+    Returns:
+        :func:`fold_text` of `text` with every hyphen and space removed.
+
+    """
+    return fold_text(text).replace("-", "").replace(" ", "")

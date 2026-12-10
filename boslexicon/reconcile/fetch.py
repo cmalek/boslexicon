@@ -23,6 +23,7 @@ from typing import NamedTuple
 from urllib.parse import quote
 
 from boslexicon.reconcile.query import FieldName
+from boslexicon.services.folding import ETH_THORN_FOLD
 
 #: Scheme and host for every bosworthtoller.com request. Non-www, per
 #: the spike note.
@@ -49,13 +50,6 @@ _TOTAL_TIMEOUT = 90.0
 
 #: HTTP statuses that trigger exactly one retry of the same URL.
 _REDIRECT_STATUSES = (301, 302)
-
-#: Folds ``ð``, ``Ð``, ``þ``, and ``Þ`` to one character, for
-#: :func:`matching_entry_urls`'s membership test only. Per the ADR, the
-#: site is treated as matching either character there; no other letter
-#: is folded, and the outbound query and the file comparison in
-#: :mod:`boslexicon.reconcile.edit` are both unaffected.
-_ETH_THORN_FOLD = str.maketrans({"ð": "þ", "Ð": "þ", "þ": "þ", "Þ": "þ"})
 
 
 class Timeout(NamedTuple):
@@ -138,8 +132,8 @@ def matching_entry_urls(document: str, words: Sequence[str]) -> list[str]:
     urls: list[str] = []
     for item in payload.get("data", []):
         text = item.get("search") or ""
-        folded_text = text.translate(_ETH_THORN_FOLD)
-        if all(word.translate(_ETH_THORN_FOLD) in folded_text for word in words):
+        folded_text = text.translate(ETH_THORN_FOLD)
+        if all(word.translate(ETH_THORN_FOLD) in folded_text for word in words):
             urls.append(entry_url(item["id"]))
     return urls
 
@@ -188,7 +182,7 @@ def search_url(words: Sequence[str], field: FieldName) -> str:
     Args:
         words: One or two query words, each a row of the search,
             joined by ``and`` when there are two.
-        field: ``examples`` or ``fulltext``.
+        field: ``examples``, ``fulltext``, or ``headword``.
 
     Returns:
         ``https://bosworthtoller.com/dictionary/api/search/advanced?q=``
@@ -289,7 +283,7 @@ def fetch_entries(
 
     Args:
         words: One or two query words.
-        field: ``examples`` or ``fulltext``.
+        field: ``examples``, ``fulltext``, or ``headword``.
         cache_dir: Where cached entry pages live. A relative path
             resolves from the repository root.
         wait_seconds: Seconds to sleep after every request `transport`

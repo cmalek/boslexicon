@@ -6,7 +6,7 @@ These exercise Task 8 of
 ``doc/source/adr/0002-resolve-flags-by-a-main-run-and-a-manual-fix-ledger.rst``
 sections 2 through 4. Every test uses a ``tmp_path`` data file, a
 ``tmp_path`` state directory, and a ``tmp_path`` cache directory, and
-monkeypatches :func:`boslexicon.reconcile.resolve._http_transport`, so no
+monkeypatches :func:`boslexicon.reconcile.resolve.http_transport`, so no
 test opens a network connection or touches the repository's own
 ``data/oe_bt.txt`` or ``reconcile/`` directory.
 """
@@ -17,7 +17,7 @@ from pathlib import Path
 
 from boslexicon.cli.cli import cli
 from boslexicon.reconcile import resolve as resolve_module
-from boslexicon.reconcile.fetch import Response, entry_url, search_url
+from boslexicon.reconcile.fetch import FetchError, Response, entry_url, search_url
 from boslexicon.reconcile.ledger import (
     Counts,
     Failure,
@@ -167,7 +167,7 @@ class TestResolveAgreement:
                 ],
             }
         )
-        monkeypatch.setattr(resolve_module, "_http_transport", transport)
+        monkeypatch.setattr(resolve_module, "http_transport", transport)
 
         result = _invoke(
             runner, FLAG, data_file=data_file, state_dir=state_dir, cache_dir=cache_dir
@@ -220,7 +220,7 @@ class TestResolveAgreement:
                 ],
             }
         )
-        monkeypatch.setattr(resolve_module, "_http_transport", transport)
+        monkeypatch.setattr(resolve_module, "http_transport", transport)
 
         result = _invoke(
             runner, FLAG, data_file=data_file, state_dir=state_dir, cache_dir=cache_dir
@@ -251,7 +251,7 @@ class TestResolveSharedLine:
         cache_dir = tmp_path / "cache"
 
         transport = EmptySearchTransport()
-        monkeypatch.setattr(resolve_module, "_http_transport", transport)
+        monkeypatch.setattr(resolve_module, "http_transport", transport)
 
         result = _invoke(
             runner, FLAG, data_file=data_file, state_dir=state_dir, cache_dir=cache_dir
@@ -287,7 +287,7 @@ class TestResolveNoEntryPage:
         cache_dir = tmp_path / "cache"
 
         transport = EmptySearchTransport()
-        monkeypatch.setattr(resolve_module, "_http_transport", transport)
+        monkeypatch.setattr(resolve_module, "http_transport", transport)
 
         result = _invoke(
             runner, FLAG, data_file=data_file, state_dir=state_dir, cache_dir=cache_dir
@@ -338,7 +338,7 @@ class TestResolveFetchFailure:
                 ("GET", entry_url(2)): [Response(500, b"")],
             }
         )
-        monkeypatch.setattr(resolve_module, "_http_transport", transport)
+        monkeypatch.setattr(resolve_module, "http_transport", transport)
 
         result = _invoke(
             runner, FLAG, data_file=data_file, state_dir=state_dir, cache_dir=cache_dir
@@ -383,7 +383,7 @@ class TestResolveNonJsonSearchBody:
         transport = FakeTransport(
             {("POST", search_endpoint): [Response(200, b"<html>oops</html>")]}
         )
-        monkeypatch.setattr(resolve_module, "_http_transport", transport)
+        monkeypatch.setattr(resolve_module, "http_transport", transport)
 
         result = _invoke(
             runner, FLAG, data_file=data_file, state_dir=state_dir, cache_dir=cache_dir
@@ -418,7 +418,7 @@ class TestResolveNoQueryWord:
         def _fail_transport(method, url, headers, timeout):
             raise AssertionError(f"unexpected request: {method} {url}")
 
-        monkeypatch.setattr(resolve_module, "_http_transport", _fail_transport)
+        monkeypatch.setattr(resolve_module, "http_transport", _fail_transport)
 
         result = _invoke(
             runner, FLAG, data_file=data_file, state_dir=state_dir, cache_dir=cache_dir
@@ -483,7 +483,7 @@ class TestResolveRunningForAnotherFlag:
         def _fail_transport(method, url, headers, timeout):
             raise AssertionError(f"unexpected request: {method} {url}")
 
-        monkeypatch.setattr(resolve_module, "_http_transport", _fail_transport)
+        monkeypatch.setattr(resolve_module, "http_transport", _fail_transport)
 
         result = _invoke(
             runner,
@@ -516,7 +516,7 @@ class TestResolveFinishedRunStartsFresh:
         search_endpoint = search_url(query.acute_words, query.field)
 
         first_transport = EmptySearchTransport()
-        monkeypatch.setattr(resolve_module, "_http_transport", first_transport)
+        monkeypatch.setattr(resolve_module, "http_transport", first_transport)
 
         first = _invoke(
             runner, FLAG, data_file=data_file, state_dir=state_dir, cache_dir=cache_dir
@@ -532,7 +532,7 @@ class TestResolveFinishedRunStartsFresh:
         def _fail_transport(method, url, headers, timeout):
             raise AssertionError(f"unexpected request: {method} {url}")
 
-        monkeypatch.setattr(resolve_module, "_http_transport", _fail_transport)
+        monkeypatch.setattr(resolve_module, "http_transport", _fail_transport)
 
         second = _invoke(
             runner, FLAG, data_file=data_file, state_dir=state_dir, cache_dir=cache_dir
@@ -566,7 +566,7 @@ class TestResolveResume:
         record_success(state_dir, instance_a.raw_line, instance_a.offset)
 
         transport = EmptySearchTransport()
-        monkeypatch.setattr(resolve_module, "_http_transport", transport)
+        monkeypatch.setattr(resolve_module, "http_transport", transport)
 
         result = _invoke(
             runner, FLAG, data_file=data_file, state_dir=state_dir, cache_dir=cache_dir
@@ -606,7 +606,7 @@ class TestResolveResume:
         )
 
         transport = EmptySearchTransport()
-        monkeypatch.setattr(resolve_module, "_http_transport", transport)
+        monkeypatch.setattr(resolve_module, "http_transport", transport)
 
         result = _invoke(
             runner, FLAG, data_file=data_file, state_dir=state_dir, cache_dir=cache_dir
@@ -656,7 +656,7 @@ class TestResolveResume:
         data_file.write_text(f"{line_d}\n", encoding="utf-8")
 
         transport = EmptySearchTransport()
-        monkeypatch.setattr(resolve_module, "_http_transport", transport)
+        monkeypatch.setattr(resolve_module, "http_transport", transport)
 
         result = _invoke(
             runner, FLAG, data_file=data_file, state_dir=state_dir, cache_dir=cache_dir
@@ -689,7 +689,7 @@ class TestResolveLock:
         def _fail_transport(method, url, headers, timeout):
             raise AssertionError(f"unexpected request: {method} {url}")
 
-        monkeypatch.setattr(resolve_module, "_http_transport", _fail_transport)
+        monkeypatch.setattr(resolve_module, "http_transport", _fail_transport)
 
         with acquire(state_dir):
             result = _invoke(
@@ -711,7 +711,7 @@ class TestResolveLock:
         cache_dir = tmp_path / "cache"
 
         transport = EmptySearchTransport()
-        monkeypatch.setattr(resolve_module, "_http_transport", transport)
+        monkeypatch.setattr(resolve_module, "http_transport", transport)
 
         result = _invoke(
             runner, FLAG, data_file=data_file, state_dir=state_dir, cache_dir=cache_dir
@@ -742,3 +742,79 @@ class TestProgressLine:
         assert f"...{raw_line[offset - 40 : offset + len(FLAG) + 40]}..." in text
         assert left not in text
         assert right not in text
+
+
+class TestFailuresCarryEntryIds:
+    """A failure after a successful fetch names the pages it was judged on."""
+
+    @staticmethod
+    def _judge(tmp_path, line: str, transport):
+        keys = opening_tokens(line + "\n")
+        return resolve_module._judge_instance(
+            Instance(line, line.index(FLAG)),
+            FLAG,
+            keys,
+            cache_dir=tmp_path / "cache",
+            wait_seconds=0.0,
+            user_agent="test-agent",
+            transport=transport,
+            sleep=lambda _seconds: None,
+        )
+
+    @staticmethod
+    def _transport(line: str, document: str):
+        query = choose_query(line, line.index(FLAG), opening_tokens(line + "\n"))
+        assert query is not None
+        search = _search_response([{"id": 465, "search": " ".join(query.acute_words)}])
+        return FakeTransport(
+            {
+                ("POST", search_url(query.acute_words, query.field)): [
+                    Response(200, search)
+                ],
+                ("GET", entry_url(465)): [Response(200, document.encode("utf-8"))],
+            }
+        )
+
+    def test_failures_carry_entry_ids(self, tmp_path):
+        line = "alpha UNCERTAIN omega"
+        disagree = _entry_document(
+            preview="alpha  omega",
+            examples_html="alpha XX omega",
+            search_text="alpha  omega",
+        )
+        no_regions = "<html><body>no payload</body></html>"
+
+        anchor = self._judge(tmp_path / "a", line, self._transport(line, disagree))
+        region = self._judge(tmp_path / "b", line, self._transport(line, no_regions))
+        shared = "alpha UNCERTAIN beta UNCERTAIN gamma"
+        refused = self._judge(tmp_path / "c", shared, self._transport(shared, disagree))
+
+        assert anchor.failure is not None
+        assert (anchor.failure.reason, anchor.failure.entry_ids) == (
+            "anchor",
+            ("000465",),
+        )
+        assert region.failure is not None
+        assert (region.failure.reason, region.failure.entry_ids) == (
+            "region",
+            ("000465",),
+        )
+        assert refused.failure is not None
+        assert refused.failure.reason == "shared-line"
+        assert refused.failure.entry_ids == ("000465",)
+
+    def test_no_query_and_fetch_failures_keep_no_entry_ids(self, tmp_path):
+        no_query = self._judge(tmp_path, "123 UNCERTAIN 456", EmptySearchTransport())
+        assert no_query.failure is not None
+        assert (no_query.failure.reason, no_query.failure.entry_ids) == ("no-query", ())
+
+        line = "alpha UNCERTAIN omega"
+        bad = FakeTransport({})
+
+        def failing(method, url, headers, timeout):
+            raise FetchError("down")
+
+        fetch = self._judge(tmp_path, line, failing)
+        assert fetch.failure is not None
+        assert (fetch.failure.reason, fetch.failure.entry_ids) == ("fetch", ())
+        assert bad.calls == []

@@ -48,7 +48,7 @@ from boslexicon.reconcile.ledger import (
     record_success,
 )
 from boslexicon.reconcile.lock import acquire
-from boslexicon.reconcile.query import choose_query
+from boslexicon.reconcile.query import Query, choose_query
 from boslexicon.services.bt_parser import BTEntryParser, MissingRegionError
 
 if TYPE_CHECKING:
@@ -224,6 +224,62 @@ class _Judgment:
     failure: Failure | None
 
 
+def _page_entry_ids(pages: Sequence[EntryPage]) -> tuple[str, ...]:
+    """
+    The entry ids of fetched pages.
+
+    Args:
+        pages: The pages fetched for one instance.
+
+    Returns:
+        Each page URL's last path segment, zero-padded to six digits.
+
+    """
+    return tuple(page.url.rsplit("/", 1)[-1].zfill(6) for page in pages)
+
+
+def _failed(  # noqa: PLR0913
+    instance: Instance,
+    flag: str,
+    reason: str,
+    query: Query | None,
+    *,
+    passage: str | None = None,
+    entry_ids: tuple[str, ...] = (),
+) -> _Judgment:
+    """
+    A failed judgment carrying the ledger row for `instance`.
+
+    Args:
+        instance: The flag instance that failed.
+        flag: The flag string.
+        reason: Why it failed.
+        query: The chosen query, or ``None`` when none was chosen.
+
+    Keyword Args:
+        passage: The site text compared against the file.
+        entry_ids: The fetched pages' entry ids.
+
+    Returns:
+        A :class:`_Judgment` with `success` ``False``.
+
+    """
+    return _Judgment(
+        success=False,
+        new_line=None,
+        failure=Failure(
+            raw_line=instance.raw_line,
+            offset=instance.offset,
+            flag=flag,
+            reason=reason,
+            query_words=query.words if query is not None else (),
+            field=query.field if query is not None else None,
+            passage=passage,
+            entry_ids=entry_ids,
+        ),
+    )
+
+
 def _judge_instance(
     instance: Instance,
     flag: str,
@@ -243,22 +299,14 @@ def _judge_instance(
     such a line with reason ``shared-line`` before it looks at any
     region, so the outcome is the same whether or not a page was
     fetched.
+
+    A failure after a successful fetch (``region`` or an edit refusal)
+    carries the fetched pages' entry ids; ``no-query`` and ``fetch``
+    carry none, because no page was fetched.
     """
     query = choose_query(instance.raw_line, instance.offset, keys)
     if query is None:
-        return _Judgment(
-            success=False,
-            new_line=None,
-            failure=Failure(
-                raw_line=instance.raw_line,
-                offset=instance.offset,
-                flag=flag,
-                reason="no-query",
-                query_words=(),
-                field=None,
-                passage=None,
-            ),
-        )
+        return _failed(instance, flag, "no-query", None)
 
     try:
         pages = fetch_entries(
@@ -271,53 +319,24 @@ def _judge_instance(
             sleep=sleep,
         )
     except FetchError:
-        return _Judgment(
-            success=False,
-            new_line=None,
-            failure=Failure(
-                raw_line=instance.raw_line,
-                offset=instance.offset,
-                flag=flag,
-                reason="fetch",
-                query_words=query.words,
-                field=query.field,
-                passage=None,
-            ),
-        )
+        return _failed(instance, flag, "fetch", query)
 
+    entry_ids = _page_entry_ids(pages)
     try:
         regions, passage = _joined_regions(pages)
     except MissingRegionError:
-        return _Judgment(
-            success=False,
-            new_line=None,
-            failure=Failure(
-                raw_line=instance.raw_line,
-                offset=instance.offset,
-                flag=flag,
-                reason="region",
-                query_words=query.words,
-                field=query.field,
-                passage=None,
-            ),
-        )
+        return _failed(instance, flag, "region", query, entry_ids=entry_ids)
 
     edit = replace_gap(instance.raw_line, flag, regions)
     if edit.ok:
         return _Judgment(success=True, new_line=edit.text, failure=None)
-
-    return _Judgment(
-        success=False,
-        new_line=None,
-        failure=Failure(
-            raw_line=instance.raw_line,
-            offset=instance.offset,
-            flag=flag,
-            reason=edit.reason or "anchor",
-            query_words=query.words,
-            field=query.field,
-            passage=passage,
-        ),
+    return _failed(
+        instance,
+        flag,
+        edit.reason or "anchor",
+        query,
+        passage=passage,
+        entry_ids=entry_ids,
     )
 
 
@@ -362,7 +381,7 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
 _OPENER = urllib.request.build_opener(_NoRedirect)
 
 
-def _http_transport(
+def http_transport(
     method: str, url: str, headers: dict[str, str], timeout: Timeout
 ) -> Response:
     """
@@ -418,7 +437,7 @@ def run_resolve(
         wait_seconds: Seconds to sleep after every request.
         user_agent: Sent as the ``User-Agent`` header on every request.
         transport: Overrides the real HTTP transport. ``None`` uses
-            :func:`_http_transport`, resolved at call time so a test can
+            :func:`http_transport`, resolved at call time so a test can
             monkeypatch that name.
         console: Overrides the Rich console the run log prints to.
             ``None`` builds a fresh one.
@@ -436,7 +455,7 @@ def run_resolve(
     data_file = Path(data_file)
     state_dir = Path(state_dir)
     active_transport: Transport = (
-        transport if transport is not None else _http_transport
+        transport if transport is not None else http_transport
     )
 
     with acquire(state_dir):

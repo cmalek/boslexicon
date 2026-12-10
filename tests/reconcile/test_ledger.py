@@ -31,6 +31,7 @@ from boslexicon.reconcile.ledger import (
     open_run,
     record_splice,
     record_success,
+    set_entry_ids,
 )
 
 FLAG = "UNCERTAIN"
@@ -932,3 +933,15 @@ class TestRecordSplice:
         assert run.repairs == (Instance(old_line, 0),)
         assert _load_ledger(tmp_path) == [kept]
         assert kept.origin == Instance(old_line, second)
+
+
+def test_set_entry_ids_updates_only_the_matching_row(tmp_path) -> None:
+    other = replace(_failure(INSTANCE_B), entry_ids=("000001",))
+    _save_ledger(tmp_path, [_failure(INSTANCE_A), other])
+
+    set_entry_ids(tmp_path, INSTANCE_A, ["048274", "000465"])
+
+    rows = _load_ledger(tmp_path)
+    assert rows[0].entry_ids == ("048274", "000465")
+    assert rows[1] == other
+    assert not list(tmp_path.glob(".*.tmp"))

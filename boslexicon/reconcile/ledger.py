@@ -688,6 +688,34 @@ def append_failure(directory: Path, failure: Failure) -> None:
             _save_run(directory, updated)
 
 
+def set_entry_ids(
+    directory: Path, instance: Instance, entry_ids: Sequence[str]
+) -> None:
+    """
+    Record the entries a ledger row's instance was found on.
+
+    Args:
+        directory: Where ``ledger.json`` lives.
+        instance: The `(raw_line, offset)` of the row to update. When two
+            rows share it, both are updated.
+        entry_ids: The entry ids to store on the row.
+
+    Side Effects:
+        Rewrites ``ledger.json`` atomically when a row matches. No other
+        row, and not ``run.json``, is touched.
+
+    """
+    directory = Path(directory)
+    ids = tuple(entry_ids)
+    ledger = _load_ledger(directory)
+    updated = [
+        replace(row, entry_ids=ids) if row.instance == instance else row
+        for row in ledger
+    ]
+    if updated != ledger:
+        _save_ledger(directory, updated)
+
+
 def record_success(directory: Path, raw_line: str, offset: int) -> None:
     """
     Record that the instance `(raw_line, offset)` was written.

@@ -15,7 +15,8 @@ from typing import Iterable, Literal
 #: How many characters on each side of the flag count as its window.
 WINDOW = 60
 
-FieldName = Literal["examples", "fulltext"]
+#: A search field of the site's advanced search.
+FieldName = Literal["examples", "fulltext", "headword"]
 
 #: Characters that, on their own, mark a word as Old English.
 _SPECIAL_CHARS = frozenset("æÆþÞðÐȝȜ")
