@@ -18,8 +18,8 @@ from ..reconcile.resolve import (
     default_state_dir,
     run_resolve,
 )
-from ..reconcile.review import run_review
 from ..settings import Settings
+from .review_app import run_review
 from .utils import console, print_error, print_info
 
 
@@ -226,17 +226,27 @@ def resolve(
     show_default=True,
     help="Where ledger.json, run.json, and reconcile.lock live.",
 )
+@click.pass_context
 def review(
+    ctx: click.Context,
     flag: str,
     data_file: Path,
     state_dir: Path,
 ) -> None:
     """
-    Open the one remediation screen over FLAG's manual-fix ledger rows.
-    Does not fetch; does not open the network.
+    Open the two-pane review screen over FLAG's manual-fix ledger rows.
+    Edits a snippet of each line beside the parsed bosworthtoller.com
+    entry. Fetches only when you press F5.
     """
     try:
-        run_review(flag, data_file=data_file, state_dir=state_dir)
+        run_review(
+            flag,
+            data_file=data_file,
+            state_dir=state_dir,
+            cache_dir=ctx.obj["cache_dir"],
+            wait_seconds=ctx.obj["wait_seconds"],
+            user_agent=ctx.obj["user_agent"],
+        )
     except LockHeld as exc:
         print_error(str(exc))
         sys.exit(1)

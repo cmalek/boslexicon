@@ -470,68 +470,6 @@ def failures_for(directory: Path, flag: str) -> tuple[Failure, ...]:
     return tuple(row for row in _load_ledger(directory) if row.flag == flag)
 
 
-# Removed with the old whole-line review screen in Task 13.
-def record_review(directory: Path, flag: str, raw_line: str) -> int:
-    """
-    Drop every ledger row whose raw line is `raw_line`, whatever that
-    row's own flag, after ``review`` has just replaced that whole line.
-
-    Args:
-        directory: Where ``ledger.json`` and ``run.json`` live.
-        flag: The flag ``review`` was given.
-        raw_line: The exact old raw line that was just replaced.
-
-    Side Effects:
-        Rewrites ``ledger.json`` to drop the matching rows, unless there
-        were none, in which case neither file is touched. When
-        ``run.json`` is ``running`` and its flag is `flag`, each dropped
-        row whose instance is in that run's start snapshot, and is not
-        already a repair, is appended to `repairs`; that updated
-        `run.json` is saved before the trimmed ``ledger.json``, and the
-        finish check runs against it, so a review that accounts for the
-        last unaccounted-for start instance can finish the run. A
-        `finished` run, a missing run, or a `running` run for a
-        different flag is left byte-for-byte unchanged.
-
-    Returns:
-        How many ledger rows were dropped.
-
-    """
-    directory = Path(directory)
-    ledger = _load_ledger(directory)
-
-    kept: list[Failure] = []
-    dropped: list[Failure] = []
-    for row in ledger:
-        if row.raw_line == raw_line:
-            dropped.append(row)
-        else:
-            kept.append(row)
-
-    if not dropped:
-        return 0
-
-    run = _load_run(directory)
-    if run is not None and run.status == "running" and run.flag == flag:
-        start_set = set(run.start)
-        repairs = list(run.repairs)
-        repairs_set = set(repairs)
-        for row in dropped:
-            instance = row.instance
-            if instance in start_set and instance not in repairs_set:
-                repairs.append(instance)
-                repairs_set.add(instance)
-
-        updated = _maybe_finish(replace(run, repairs=tuple(repairs)), kept)
-        if updated != run:
-            # Save the run before the ledger; see `_resume` for why that
-            # order matters on a crash.
-            _save_run(directory, updated)
-
-    _save_ledger(directory, kept)
-    return len(dropped)
-
-
 def _splice_row(
     row: Failure, new_line: str, window: tuple[int, int], snippet: str, flag: str
 ) -> Failure | None:

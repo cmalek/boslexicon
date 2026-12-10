@@ -4,6 +4,7 @@ Tests for CLI commands with low coverage.
 
 from __future__ import annotations
 
+import importlib
 import json
 
 from boslexicon.cli.cli import cli
@@ -116,3 +117,100 @@ class TestCLIErrorHandling:
         result = runner.invoke(cli, ["invalid-command"])
         assert result.exit_code != 0
         assert "No such command" in result.output
+
+
+class TestReviewCommand:
+    """``reconcile review`` is wired to the snippet screen."""
+
+    def test_review_command_passes_group_options_through(
+        self, runner, tmp_path, monkeypatch
+    ):
+        """The group's fetcher options and the command's paths reach run_review."""
+        cli_module = importlib.import_module("boslexicon.cli.cli")
+
+        data_file = tmp_path / "oe_bt.txt"
+        data_file.write_text("alpha UNCERTAIN omega\n", encoding="utf-8")
+        state_dir = tmp_path / "state"
+        cache_dir = tmp_path / "cache"
+        seen: dict[str, object] = {}
+
+        def _fake_run_review(flag, **kwargs):
+            seen["flag"] = flag
+            seen.update(kwargs)
+
+        monkeypatch.setattr(cli_module, "run_review", _fake_run_review)
+
+        result = runner.invoke(
+            cli,
+            [
+                "reconcile",
+                "--user-agent",
+                "test-agent",
+                "--wait",
+                "2.5",
+                "--cache-dir",
+                str(cache_dir),
+                "review",
+                "UNCERTAIN",
+                "--data-file",
+                str(data_file),
+                "--state-dir",
+                str(state_dir),
+            ],
+        )
+
+        assert result.exit_code == 0, result.output
+        assert seen == {
+            "flag": "UNCERTAIN",
+            "data_file": data_file,
+            "state_dir": state_dir,
+            "cache_dir": cache_dir,
+            "wait_seconds": 2.5,
+            "user_agent": "test-agent",
+        }
+
+    def test_review_help_no_longer_claims_it_never_fetches(self, runner):
+        """The help says a lookup happens only on F5."""
+        result = runner.invoke(cli, ["reconcile", "review", "--help"])
+
+        assert result.exit_code == 0
+        text = " ".join(result.output.split())
+        assert "Does not fetch" not in text
+        assert "does not open the network" not in text
+        assert "F5" in text
+
+    def test_review_still_fails_when_resolve_holds_the_lock(
+        self, runner, tmp_path, monkeypatch
+    ):
+        """A held reconcile lock stops review before the app runs."""
+        from boslexicon.cli.review_app.app import ReviewApp
+        from boslexicon.reconcile.lock import acquire
+
+        data_file = tmp_path / "oe_bt.txt"
+        data_file.write_text("alpha UNCERTAIN omega\n", encoding="utf-8")
+        state_dir = tmp_path / "state"
+
+        def _no_app(self):
+            msg = "the app must not run without the lock"
+            raise AssertionError(msg)
+
+        monkeypatch.setattr(ReviewApp, "run", _no_app)
+
+        with acquire(state_dir):
+            result = runner.invoke(
+                cli,
+                [
+                    "reconcile",
+                    "--cache-dir",
+                    str(tmp_path / "cache"),
+                    "review",
+                    "UNCERTAIN",
+                    "--data-file",
+                    str(data_file),
+                    "--state-dir",
+                    str(state_dir),
+                ],
+            )
+
+        assert result.exit_code == 1
+        assert not (state_dir / "run.json").exists()

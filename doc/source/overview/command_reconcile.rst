@@ -23,9 +23,10 @@ The workflow
 1. ``resolve`` walks every occurrence of the flag in ``data/oe_bt.txt``.
    It writes a gap only when the copies on bosworthtoller.com agree.
    Every other occurrence is a row in ``reconcile/ledger.json``.
-2. ``review`` opens that flag's ledger rows on one screen. A save
-   replaces the whole raw line. Enter leaves the row. Quit writes
-   nothing.
+2. ``review`` opens that flag's ledger rows on one two-pane screen. You
+   edit a snippet of the raw line beside the parsed bosworthtoller.com
+   entry, and a save writes the whole line with only that snippet
+   changed. ``Ctrl+N`` leaves the row. Quit writes nothing.
 3. A later ``resolve`` of the same flag snapshots the file as it stands
    then. Rows still in the ledger are not fetched again. A repair
    recorded while the run was ``running`` is not fetched again either.
@@ -93,54 +94,155 @@ separate label on that line.
 What ``review`` does
 --------------------
 
-``review`` is one screen over the ledger rows for that flag. It does not
-fetch, and it does not open the network.
+``review`` is one screen over the ledger rows for that flag. It is
+specified by
+:doc:`/adr/0004-review-edits-a-snippet-beside-the-parsed-site-entry`.
+It fetches only when you press ``F5``, and never at startup.
 
-The header is the opening token, the line number, the flag, and the
-counts:
+The screen, top to bottom:
 
-.. code-block:: text
+- A header with the record key (the raw text before the first ``@``), the
+  line number (``?`` when the line is missing or occurs more than once),
+  the flag, the reason, and the saved, skipped, and remaining counts. A
+  line with several flags adds ``flag N of M on this line``.
+- A strip with the reason in words, the search words and field the failed
+  run used, and the site passage it compared, when the row stores one.
+- Two panes side by side. The left pane is the bosworthtoller.com entry
+  as a sense tree, with the best-matching sense marked. The right pane is
+  the raw line, with ``<B>`` and ``<I>`` colored, the flag highlighted, and
+  text more than 200 characters from every flag folded to a marker.
+- The edit field, a row of insert buttons (``æ þ ð ȝ``, the macron vowels,
+  and Greek letters; a click inserts at the cursor), and the key footer.
 
-    {opening token}    line {n|none}    {flag}    remaining: {r}    completed: {c}    skipped: {s}
+The snippet
+~~~~~~~~~~~
 
-The opening token is the raw text before the first ``@``. The line number
-is the 1-based unique exact match of the raw line, or ``none`` when that
-line is missing or occurs more than once. The body shows the reason, the
-site passage or ``none``, and the raw line in a text area. The footer
-shows the keys.
+The edit field holds a snippet, not the whole line. It is prefilled with
+the text about 120 characters either side of the flag, snapped outward to a
+word boundary and never cutting through a ``<...>`` tag, with the flag
+selected. At the start or end of the line the snippet stops there. The rest
+of the line is locked. A save splices the edited snippet into the line in
+place of the original window, so the line count and the final newline do
+not change.
 
-- ``ctrl+s`` saves the text area as the whole corrected raw line.
-- ``enter`` skips the row. Enter does not insert a newline, including
-  while the text area is focused.
-- ``ctrl+q`` quits.
+``F8`` narrows the window and ``F9`` widens it, by 40 characters, down to
+a floor of 20. A window that grows over the next flag on the line merges
+that flag into the snippet, and one save clears both. ``Ctrl+R`` returns
+the field to the original snippet. ``Ctrl+L`` switches the field between
+the snippet and the whole line, for the rare fix that reaches outside any
+window. A change of window refills the field and discards an unsaved edit.
 
-A save writes only when the raw line occurs once, the replacement does
-not contain that same flag, and the line count and the trailing newline
-stay as they are. A different flag may remain. The save drops every
-ledger row for that old raw line, whichever flag the row was filed
-under. Completed increases by the number of rows dropped. If
-``run.json`` is ``running`` for this flag and the start snapshot contains
-that raw line and offset, each dropped start occurrence is a repair. A
-finished run does not gain a repair. A refused save shows
-``refused: {reason}`` in the reason slot and leaves the file and the
-ledger unchanged. A row whose raw line is already gone shows
-``line none``, and a save is refused with ``file``.
+The field is one line. Enter inserts nothing, pasted line breaks and tabs
+become single spaces, and text is stored in NFC.
 
-Enter leaves the ledger row, increments skipped, and remaining excludes
-rows skipped in this session. A new session starts skipped and completed
-at 0, so a skipped row is remaining again. Quit writes nothing.
+Keys
+~~~~
 
-When the ledger for that flag is empty, the header is:
+.. list-table::
+   :header-rows: 1
+   :widths: 20 80
 
-.. code-block:: text
+   * - Key
+     - Action
+   * - ``Ctrl+S``
+     - Save the snippet.
+   * - ``Ctrl+N``
+     - Skip the row and leave it in the ledger.
+   * - ``Ctrl+P``
+     - Go back to the previous skipped row this session.
+   * - ``Ctrl+R``
+     - Reset the snippet to its original window.
+   * - ``Ctrl+O``
+     - Open the shown entry's page in the browser.
+   * - ``F2`` / ``F3``
+     - Show the previous or next recorded entry.
+   * - ``F4``
+     - Expand or collapse the senses.
+   * - ``F5``
+     - Look up the entry on bosworthtoller.com. The only network path.
+   * - ``F8`` / ``F9``
+     - Narrow or widen the snippet window.
+   * - ``Ctrl+L``
+     - Toggle between the snippet and the whole line.
+   * - ``Tab`` / ``Shift+Tab``
+     - Move focus between the panes and the field.
+   * - ``Ctrl+Q``
+     - Quit. Nothing is written.
 
-    {flag}    no entries remain    remaining: 0    completed: {c}    skipped: {s}
+Every F-key action also has a clickable footer entry, because a Mac
+keyboard may send media functions for the F keys unless ``fn`` is held.
+``Ctrl+P`` is Textual's command palette key; the palette is off in this
+screen.
+
+Typing Old English
+~~~~~~~~~~~~~~~~~~
+
+The field takes ``ð``, ``þ``, ``æ``, precomposed macron vowels, Greek
+letters, and a base letter followed by a combining mark, from the keyboard
+and from paste. These Alt keys also type for you:
+
+.. list-table::
+   :header-rows: 1
+   :widths: 30 70
+
+   * - Key
+     - Types
+   * - ``Alt+a``
+     - A combining macron, applied to the next letter you type.
+   * - ``Alt+w``
+     - A combining dot above, applied to the next letter you type.
+   * - ``Alt+d`` / ``Alt+Shift+D``
+     - ``ð`` / ``Ð``
+   * - ``Alt+t`` / ``Alt+Shift+T``
+     - ``þ`` / ``Þ``
+   * - ``Alt+'`` / ``Alt+Shift+'``
+     - ``æ`` / ``Æ``
+
+A bare combining macron or dot above, as a macOS dead key sends it,
+combines with the next letter in the same way.
+
+Fetching with ``F5``
+~~~~~~~~~~~~~~~~~~~~
+
+A row records the entry pages its failed judgment fetched, and the left
+pane shows them from the cache. A row with none shows ``no entry recorded``.
+``F5`` sends one search for the record key and keeps the result pages whose
+headword matches it once macrons, acutes, hyphens, and case are removed and
+``ð`` is read as ``þ``. It writes their ids onto the row and caches the
+pages. It goes through the same fetcher as ``resolve``, with the same user
+agent, wait, and cache settings, so a lookup takes several seconds. It runs
+in the background with a status in the header, and a save waits until it
+finishes. Cached pages are not fetched again.
+
+Saving
+~~~~~~
+
+A save writes only when the raw line occurs in the file exactly once, the
+snippet does not contain the flag being fixed, the snippet has no line
+break, and the line count and the final newline stay as they are. A
+different flag may remain in the snippet. Each refusal is shown in words
+(``flag``, ``newline``, or ``file``) and keeps what you typed.
+
+A save clears every flag its window covered. The remaining ledger rows on
+that line are re-keyed to the new line, with their offsets shifted by the
+change in length, so a row never points at a line that no longer exists.
+Saved increases by the number of flags the save cleared. If ``run.json`` is
+``running`` for this flag, each cleared start occurrence is a repair. A
+finished run does not gain a repair. After a save, the next flag on the same
+line is shown at once.
+
+``Ctrl+N`` leaves the ledger row, increments skipped, and remaining
+excludes rows skipped in this session. A new session starts skipped and
+saved at 0, so a skipped row is remaining again. Quit writes nothing.
+
+When the ledger for that flag is empty, or every row has been dealt with,
+the header says ``nothing left to review``.
 
 The two commands cannot run at the same time
 ---------------------------------------------
 
-Both take ``reconcile/reconcile.lock`` with a non-blocking exclusive
-flock and write this process's pid in the file. If another live process
+``resolve`` and ``review`` both take ``reconcile/reconcile.lock`` with a
+non-blocking exclusive flock and write this process's pid in the file. If another live process
 holds the lock, the command prints ``reconcile lock held by process N``
 and exits 1. A dead pid, a non-integer, or an empty file is overwritten
 once this process holds the flock. On exit the file is removed only while
@@ -203,7 +305,7 @@ Options
 
 ``--user-agent``, ``--wait``, and ``--cache-dir`` are options on the
 ``reconcile`` group. They override the settings for that invocation.
-``review`` does not read them, because it does not fetch.
+``review`` reads them too, for its ``F5`` lookup.
 
 The defaults are:
 

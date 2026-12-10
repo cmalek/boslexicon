@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import pytest
 
-from boslexicon.reconcile.edit import Edit, replace_gap, replace_line, splice_line
+from boslexicon.reconcile.edit import Edit, replace_gap, splice_line
 
 FLAG = "UNCERTAIN"
 OTHER_FLAG = "ILLEGIBLE"
@@ -258,93 +258,6 @@ class TestReplaceGapFileShape:
         text = "a UNCERTAIN b"
 
         edit = replace_gap(text, FLAG, ["a \nb", "a \nb"])
-
-        assert edit.ok is False
-        assert edit.reason == "file"
-        assert edit.text == text
-
-
-class TestReplaceLineSuccess:
-    """`replace_line` swaps one whole raw line for another."""
-
-    def test_replaces_the_one_occurrence(self):
-        text = "head\nold line with UNCERTAIN\ntail\n"
-
-        edit = replace_line(
-            text,
-            old_line="old line with UNCERTAIN",
-            new_line="new line, resolved",
-            flag=FLAG,
-        )
-
-        assert edit.ok is True
-        assert edit.reason is None
-        assert edit.text == "head\nnew line, resolved\ntail\n"
-        assert edit.old_line == "old line with UNCERTAIN"
-        assert edit.text.count("\n") == text.count("\n")
-        assert edit.text.endswith("\n") == text.endswith("\n")
-
-    def test_a_different_flag_may_remain_in_the_new_line(self):
-        text = "head\nline with UNCERTAIN\ntail\n"
-
-        edit = replace_line(
-            text,
-            old_line="line with UNCERTAIN",
-            new_line=f"line with {OTHER_FLAG}",
-            flag=FLAG,
-        )
-
-        assert edit.ok is True
-        assert OTHER_FLAG in edit.text
-
-
-class TestReplaceLineRefusals:
-    """`replace_line` refuses a repeated old line or a flagged new line."""
-
-    def test_new_line_still_containing_the_flag_is_refused(self):
-        text = "head\nold line with UNCERTAIN\ntail\n"
-
-        edit = replace_line(
-            text,
-            old_line="old line with UNCERTAIN",
-            new_line="still has UNCERTAIN in it",
-            flag=FLAG,
-        )
-
-        assert edit.ok is False
-        assert edit.reason == "flag"
-        assert edit.text == text
-
-    def test_old_line_occurring_twice_is_refused(self):
-        text = "repeated line\nmiddle\nrepeated line\n"
-
-        edit = replace_line(
-            text, old_line="repeated line", new_line="fixed line", flag=FLAG
-        )
-
-        assert edit.ok is False
-        assert edit.reason == "file"
-        assert edit.text == text
-
-    def test_old_line_missing_is_refused(self):
-        text = "head\ntail\n"
-
-        edit = replace_line(
-            text, old_line="not present", new_line="fixed line", flag=FLAG
-        )
-
-        assert edit.ok is False
-        assert edit.reason == "file"
-        assert edit.text == text
-
-    def test_line_count_change_is_refused(self):
-        # The replacement carries an embedded newline the original line
-        # did not have, so the line count would change.
-        text = "head\nold line\ntail\n"
-
-        edit = replace_line(
-            text, old_line="old line", new_line="new\nline", flag=FLAG
-        )
 
         assert edit.ok is False
         assert edit.reason == "file"

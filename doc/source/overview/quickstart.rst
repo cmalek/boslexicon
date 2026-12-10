@@ -26,7 +26,7 @@ See the installed commands
 ``table`` (the default), ``json``, or ``text``.
 
 ``reconcile resolve FLAG`` contacts bosworthtoller.com. ``reconcile review
-FLAG`` does not. The flags and the order of the two commands are in
+FLAG`` does so only when you press ``F5``. The flags and the order of the two commands are in
 :doc:`/overview/command_reconcile`.
 
 ``--verbose`` on ``settings`` adds a line with the number of settings.

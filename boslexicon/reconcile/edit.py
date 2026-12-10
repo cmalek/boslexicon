@@ -12,9 +12,6 @@ locates its left and right anchor words in `text`, and, only when every
 region in `regions` agrees on the text between those same two words,
 replaces the raw slice between the anchors with that agreed text.
 
-``replace_line`` replaces one whole raw line with a submitted
-replacement, refusing a replacement that still carries the flag.
-
 ``splice_line`` replaces one window of one whole raw line with a
 submitted snippet, under the same refusals plus a refusal of any line
 break in the snippet.
@@ -40,8 +37,7 @@ _TAG_RE = re.compile(r"<[^>]*>")
 @dataclass(frozen=True)
 class Edit:
     """
-    The result of :func:`replace_gap`, :func:`replace_line`, or
-    :func:`splice_line`.
+    The result of :func:`replace_gap` or :func:`splice_line`.
 
     Attributes:
         ok: Whether the edit was made.
@@ -244,37 +240,6 @@ def replace_gap(text: str, flag: str, regions: Sequence[str]) -> Edit:
     if line_end == -1:
         line_end = len(text)
     old_line = text[line_start:line_end]
-
-    return Edit(ok=True, text=new_text, reason=None, old_line=old_line)
-
-
-# Removed with the old whole-line review screen in Task 13.
-def replace_line(text: str, old_line: str, new_line: str, flag: str) -> Edit:
-    """
-    Replace the one occurrence of `old_line` in `text` with `new_line`.
-
-    Args:
-        text: The raw text holding `old_line`.
-        old_line: The exact raw line to replace. Must occur exactly once
-            in `text`.
-        new_line: The replacement raw line. Must not contain `flag`.
-        flag: The flag that `new_line` must not contain. A different
-            flag string may remain.
-
-    Returns:
-        An :class:`Edit`. On success, `old_line` on the result is
-        `old_line` itself.
-
-    """
-    if text.count(old_line) != 1:
-        return _fail(text, "file")
-    if flag in new_line:
-        return _fail(text, "flag")
-
-    at = text.find(old_line)
-    new_text = text[:at] + new_line + text[at + len(old_line) :]
-    if not _preserves_shape(text, new_text):
-        return _fail(text, "file")
 
     return Edit(ok=True, text=new_text, reason=None, old_line=old_line)
 
