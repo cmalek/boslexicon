@@ -1,0 +1,241 @@
+"""Tests for the review session queue."""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
+from boslexicon.reconcile.ledger import Failure, _save_ledger
+from boslexicon.services.review_session import ReviewSession
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+FLAG = "UNCERTAIN"
+_WORDS = "lorem ipsum dolor sit amet consectetur adipiscing elit sed do "
+
+
+def _filler(length: int) -> str:
+    return (_WORDS * (length // len(_WORDS) + 1))[:length]
+
+
+def _line(head: str, flag_offsets: list[int], length: int = 1500) -> str:
+    """Build ``head@`` plus filler with the flag planted at each offset."""
+    raw = head + "@" + _filler(length)
+    for off in flag_offsets:
+        raw = raw[:off] + FLAG + raw[off + len(FLAG) :]
+    return raw
+
+
+def _row(raw: str, offset: int, **kwargs: object) -> Failure:
+    return Failure(
+        raw_line=raw,
+        offset=offset,
+        flag=FLAG,
+        reason="anchor",
+        query_words=(),
+        field=None,
+        passage=None,
+        **kwargs,  # type: ignore[arg-type]
+    )
+
+
+def _session(tmp_path: Path, lines: list[str], rows: list[Failure]) -> ReviewSession:
+    data = tmp_path / "data.txt"
+    data.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    _save_ledger(tmp_path, rows)
+    return ReviewSession(data, tmp_path, FLAG)
+
+
+def test_current_is_first_ledger_row_with_a_snippet_around_the_flag(
+    tmp_path: Path,
+) -> None:
+    raw = _line("alpha", [700])
+    other = _line("beta", [700])
+    session = _session(tmp_path, [raw, other], [_row(raw, 700), _row(other, 700)])
+    step = session.current
+    assert step is not None
+    assert [f.raw_line for f in step.failures] == [raw]
+    assert FLAG in step.snippet
+    assert step.snippet == raw[step.window.start : step.window.end]
+    assert len(step.snippet) < len(raw)
+    assert session.remaining == 2
+
+
+def test_close_flags_share_one_step(tmp_path: Path) -> None:
+    raw = _line("alpha", [700, 731])
+    session = _session(tmp_path, [raw], [_row(raw, 700), _row(raw, 731)])
+    step = session.current
+    assert step is not None
+    assert len(step.failures) == 2
+    assert step.snippet.count(FLAG) == 2
+    assert step.line_flags == 1
+
+
+def test_distant_flags_are_separate_steps_in_line_order(tmp_path: Path) -> None:
+    raw = _line("alpha", [300, 1200], length=2000)
+    session = _session(tmp_path, [raw], [_row(raw, 300), _row(raw, 1200)])
+    first = session.current
+    assert first is not None
+    assert (first.position, first.line_flags) == (1, 2)
+    session.skip()
+    second = session.current
+    assert second is not None
+    assert (second.position, second.line_flags) == (2, 2)
+    assert [f.offset for f in second.failures] == [1200]
+
+
+def test_skip_hides_the_row_and_counts_it(tmp_path: Path) -> None:
+    a, b = _line("alpha", [700]), _line("beta", [700])
+    session = _session(tmp_path, [a, b], [_row(a, 700), _row(b, 700)])
+    session.skip()
+    step = session.current
+    assert step is not None
+    assert step.failures[0].raw_line == b
+    assert session.skipped == 1
+    assert session.remaining == 1
+    session.skip()
+    assert session.current is None
+    assert (session.skipped, session.remaining) == (2, 0)
+
+
+def test_new_session_starts_with_skipped_zero(tmp_path: Path) -> None:
+    a = _line("alpha", [700])
+    session = _session(tmp_path, [a], [_row(a, 700)])
+    session.skip()
+    fresh = ReviewSession(session.data_file, tmp_path, FLAG)
+    assert fresh.skipped == 0
+    assert fresh.remaining == 1
+    assert fresh.completed == 0
+
+
+def test_back_returns_to_the_previous_skipped_row(tmp_path: Path) -> None:
+    a, b, c = (_line(h, [700]) for h in ("alpha", "beta", "gamma"))
+    session = _session(tmp_path, [a, b, c], [_row(a, 700), _row(b, 700), _row(c, 700)])
+    assert session.back() is False
+    session.skip()
+    session.skip()
+    assert session.back() is True
+    step = session.current
+    assert step is not None
+    assert step.failures[0].raw_line == b
+    assert session.skipped == 1
+    assert session.back() is True
+    assert session.current is not None
+    assert session.current.failures[0].raw_line == a
+    assert session.back() is False
+
+
+def test_skip_survives_a_re_keyed_row(tmp_path: Path) -> None:
+    a = _line("alpha", [700])
+    b = _line("beta", [700])
+    session = _session(tmp_path, [a, b], [_row(a, 700), _row(b, 700)])
+    session.skip()
+    edited = a.replace("lorem", "LOREM", 1)
+    rekeyed = _row(edited, 700, origin_raw_line=a, origin_offset=700)
+    _save_ledger(tmp_path, [rekeyed, _row(b, 700)])
+    assert session.skipped == 1
+    assert session.remaining == 1
+    step = session.current
+    assert step is not None
+    assert step.failures[0].raw_line == b
+
+
+def test_widen_and_narrow_change_the_snippet_but_reset_restores_it(
+    tmp_path: Path,
+) -> None:
+    raw = _line("alpha", [700])
+    session = _session(tmp_path, [raw], [_row(raw, 700)])
+    before = session.current
+    assert before is not None
+    session.widen()
+    wider = session.current
+    assert wider is not None
+    assert len(wider.snippet) > len(before.snippet)
+    session.reset()
+    assert session.current == before
+    session.narrow()
+    narrower = session.current
+    assert narrower is not None
+    assert len(narrower.snippet) < len(before.snippet)
+    session.reset()
+    assert session.current == before
+
+
+def test_widen_merges_the_next_flag_into_the_step(tmp_path: Path) -> None:
+    raw = _line("alpha", [500, 900], length=2000)
+    session = _session(tmp_path, [raw], [_row(raw, 500), _row(raw, 900)])
+    first = session.current
+    assert first is not None
+    assert len(first.failures) == 1
+    assert first.line_flags == 2
+    for _ in range(3):
+        session.widen()
+    merged = session.current
+    assert merged is not None
+    assert len(merged.failures) == 2
+    assert merged.snippet.count(FLAG) == 2
+    session.reset()
+    again = session.current
+    assert again is not None
+    assert len(again.failures) == 1
+
+
+def test_whole_line_toggle_sets_window_to_the_full_line(tmp_path: Path) -> None:
+    raw = _line("alpha", [300, 1200], length=2000)
+    session = _session(tmp_path, [raw], [_row(raw, 300), _row(raw, 1200)])
+    session.toggle_whole_line()
+    step = session.current
+    assert step is not None
+    assert (step.window.start, step.window.end) == (0, len(raw))
+    assert step.window.offsets == (300, 1200)
+    assert step.snippet == raw
+    session.toggle_whole_line()
+    back = session.current
+    assert back is not None
+    assert back.window.end < len(raw)
+
+
+def test_headword_and_line_number(tmp_path: Path) -> None:
+    a = _line("alpha", [700])
+    b = _line("beta", [700])
+    twice = _line("gamma", [700])
+    missing = _line("delta", [700])
+    session = _session(
+        tmp_path,
+        ["first line", a, b, twice, twice],
+        [_row(a, 700), _row(twice, 700), _row(missing, 700)],
+    )
+    step = session.current
+    assert step is not None
+    assert step.headword == "alpha"
+    assert step.line_number == 2
+    session.skip()
+    step = session.current
+    assert step is not None
+    assert (step.headword, step.line_number) == ("gamma", None)
+    session.skip()
+    step = session.current
+    assert step is not None
+    assert (step.headword, step.line_number) == ("delta", None)
+
+
+def test_headword_is_whole_line_without_an_at_sign(tmp_path: Path) -> None:
+    raw = "no at sign " + FLAG + " here"
+    session = _session(tmp_path, [raw], [_row(raw, raw.index(FLAG))])
+    step = session.current
+    assert step is not None
+    assert step.headword == raw
+
+
+def test_cursor_line_is_preferred_for_the_next_step(tmp_path: Path) -> None:
+    a = _line("alpha", [700])
+    b = _line("beta", [700])
+    session = _session(tmp_path, [a, b], [_row(a, 700), _row(b, 700)])
+    session._cursor_line = b  # Task 5's save path sets this.
+    step = session.current
+    assert step is not None
+    assert step.failures[0].raw_line == b
+    session._cursor_line = "a line with no rows"
+    step = session.current
+    assert step is not None
+    assert step.failures[0].raw_line == a
