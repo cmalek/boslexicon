@@ -204,6 +204,25 @@ class _LineIndex:
         self._built = True
 
 
+def _same_step(shown: ReviewStep, current: ReviewStep) -> bool:
+    """
+    Tell whether the step on screen is still the session's current one.
+
+    Args:
+        shown: The step the screen displays.
+        current: The session's current step.
+
+    Returns:
+        Whether both have the same window, raw line and snippet.
+
+    """
+    return (
+        shown.window == current.window
+        and shown.failures[0].raw_line == current.failures[0].raw_line
+        and shown.snippet == current.snippet
+    )
+
+
 class _LedgerRows:
     """
     Serve one flag's ledger rows, reloading only when ``ledger.json`` changes.
@@ -250,6 +269,17 @@ class _LedgerRows:
         return self._rows
 
 
+class LedgerWriteFailed(Exception):
+    """
+    A save wrote the data file but could not update the ledger.
+
+    The data file holds the new line; ``ledger.json`` (and maybe
+    ``run.json``) still name the old one. The session no longer offers
+    those rows, and the next ``resolve`` run repairs them. The original
+    error is the exception's ``__cause__``.
+    """
+
+
 @dataclass(frozen=True)
 class SaveResult:
     """
@@ -257,8 +287,9 @@ class SaveResult:
 
     Args:
         ok: Whether the snippet was written.
-        reason: Why the save was refused (``flag``, ``file`` or
-            ``newline``), or ``None`` on success.
+        reason: Why the save was refused (``flag``, ``file``, ``newline``,
+            or ``stale`` when the step on screen is no longer current), or
+            ``None`` on success.
         dropped: How many ledger rows the save cleared. ``0`` on failure.
 
     """
@@ -464,39 +495,35 @@ class ReviewSession:
         self.reset()
         return True
 
-    def save(self, snippet: str) -> SaveResult:
+    def save(self, snippet: str, expected: ReviewStep | None = None) -> SaveResult:
         """
         Write an edited snippet over the current step's window.
 
         The data file is rewritten atomically, then the ledger is re-keyed.
-        A refusal leaves the data file, the ledger and the current step
-        untouched. On success, widening and whole-line mode are reset and
-        the next step is the saved line's next window, if it still has an
-        unskipped row. ``completed`` rises by the rows the ledger dropped,
-        which includes a row skipped earlier in this session that lies
-        inside the saved window: ``record_splice`` drops every row of the
-        flag in the window, whether or not it was skipped.
-
-        Each save counts as one step of its line. The next step's
-        ``position`` and ``line_flags`` include the steps already saved on
-        that line, so saving flag 1 of 2 shows flag 2 of 2. The count lives
-        in this session only: a fresh session shows just the steps that
-        remain.
+        A refusal changes nothing. On success, widening and whole-line mode
+        are reset and the next step is the saved line's next window, if it
+        still has an unskipped row. ``completed`` rises by the rows the
+        ledger dropped, including a skipped row inside the saved window.
+        Each save counts as one step of its line in this session's
+        ``position`` and ``line_flags``.
 
         Args:
             snippet: The text that replaces the current window. It must
                 hold no line break and must not contain the flag.
+            expected: The step the snippet was edited on, or ``None``. When
+                it no longer matches :attr:`current` (window, raw line or
+                snippet), the save is refused as ``stale``.
 
         Side Effects:
             On success, rewrites the data file, and may rewrite
             ``ledger.json`` and ``run.json``.
 
         Raises:
-            OSError: The data file could not be read or written. A failed
-                write leaves the data file, the ledger and the session
-                unchanged. A failure in the ledger update after the data
-                file was written leaves the file written and the ledger
-                stale.
+            OSError: The data file could not be read or written; the data
+                file, the ledger and the session are unchanged.
+            LedgerWriteFailed: The data file was written but the ledger
+                update failed with any error; the session's counts and
+                cursor are unchanged.
 
         Returns:
             A :class:`SaveResult`. With no current step, the reason is
@@ -506,6 +533,8 @@ class ReviewSession:
         step = self.current
         if step is None:
             return SaveResult(ok=False, reason="file", dropped=0)
+        if expected is not None and not self.is_current(expected):
+            return SaveResult(ok=False, reason="stale", dropped=0)
         old_line = step.failures[0].raw_line
         start, end = step.window.start, step.window.end
         text = self.data_file.read_text(encoding="utf-8")
@@ -514,15 +543,34 @@ class ReviewSession:
             return SaveResult(ok=False, reason=edit.reason, dropped=0)
         new_line = old_line[:start] + snippet + old_line[end:]
         atomic_write_text(self.data_file, edit.text)
-        dropped = record_splice(
-            self.state_dir, self.flag, old_line, new_line, start, end, snippet
-        )
+        try:
+            dropped = record_splice(
+                self.state_dir, self.flag, old_line, new_line, start, end, snippet
+            )
+        except Exception as exc:
+            raise LedgerWriteFailed(str(exc)) from exc
         self._completed += dropped
         carried = self._line_saved if old_line == self._cursor_line else 0
         self._line_saved = carried + 1
         self._cursor_line = new_line
         self.reset()
         return SaveResult(ok=True, reason=None, dropped=dropped)
+
+    def is_current(self, step: ReviewStep) -> bool:
+        """
+        Tell whether `step` is still the step the session offers.
+
+        Args:
+            step: A step taken from :attr:`current` earlier, such as the one
+                a screen displays.
+
+        Returns:
+            Whether :attr:`current` has the same window, raw line and
+            snippet as `step`.
+
+        """
+        current = self.current
+        return current is not None and _same_step(step, current)
 
     def reset(self) -> None:
         """Restore the original planner and the original window."""

@@ -35,6 +35,7 @@ from boslexicon.cli.review_app.raw_pane import render_raw
 from boslexicon.cli.review_app.reasons import REASON_WORDS, reason_words
 from boslexicon.cli.review_app.snippet_field import SnippetField
 from boslexicon.cli.review_app.theme import WYRDCRAEFT_THEME, WYRDCRAEFT_THEME_NAME
+from boslexicon.services.review_session import LedgerWriteFailed
 
 if TYPE_CHECKING:
     from textual.binding import BindingType
@@ -54,6 +55,15 @@ SAVE_WAITS = "lookup running — saving waits until it finishes"
 
 #: The status when ``F5`` is pressed during a lookup.
 STILL_RUNNING = "a lookup is still running"
+
+#: The status when a save wrote the data file but not the ledger.
+HALF_SAVED = (
+    "the data file was written but the ledger was not updated ({error}) — "
+    "run `resolve` again to repair; do not save this line again"
+)
+
+#: The status when a save failed before the data file was written.
+NOT_SAVED_UNCHANGED = "not saved — the data file was not changed: {error}"
 
 #: The status line's first message.
 WELCOME = "Ctrl+Q quits"
@@ -287,14 +297,38 @@ class ReviewApp(App[None], inherit_bindings=False):
             self._set_status(SAVE_WAITS)
             return
         try:
-            result = self._session.save(self.field.text)
-        except OSError as exc:
-            self._set_status(f"not saved: {exc}")
+            result = self._session.save(self.field.text, expected=self._step)
+        except LedgerWriteFailed as exc:
+            self._after_failed_save(HALF_SAVED.format(error=exc))
+            return
+        except Exception as exc:  # noqa: BLE001
+            # Deliberately broad: whatever failed before the data file was
+            # written must not take the screen down with the edit on it.
+            self._after_failed_save(NOT_SAVED_UNCHANGED.format(error=exc))
             return
         if result.ok:
             self._refresh_step(f"saved — {result.dropped} cleared")
+        elif result.reason == "stale":
+            self._refresh_step(f"not saved: {reason_words(result.reason)}")
         else:
             self._set_status(f"not saved: {reason_words(result.reason)}")
+
+    def _after_failed_save(self, message: str) -> None:
+        """
+        Report a save that raised, and redraw when the step moved on.
+
+        A save whose ledger update failed leaves the session on another
+        step, so the screen must follow it; a save that failed before the
+        file write leaves the step, and the edit in the field, in place.
+
+        Args:
+            message: The status to show.
+
+        """
+        if self._step is not None and self._session.is_current(self._step):
+            self._set_status(message)
+        else:
+            self._refresh_step(message)
 
     def action_skip(self) -> None:
         """Skip the current step for this session."""

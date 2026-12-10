@@ -10,7 +10,11 @@ import pytest
 
 from boslexicon.reconcile import ledger
 from boslexicon.reconcile.ledger import Failure, _save_ledger, failures_for
-from boslexicon.services.review_session import ReviewSession, line_headword
+from boslexicon.services.review_session import (
+    LedgerWriteFailed,
+    ReviewSession,
+    line_headword,
+)
 
 FLAG = "UNCERTAIN"
 _WORDS = "lorem ipsum dolor sit amet consectetur adipiscing elit sed do "
@@ -628,7 +632,7 @@ def _crash_after_file_write(
 
     with monkeypatch.context() as patch:
         patch.setattr(ledger, crashing, boom)
-        with pytest.raises(OSError, match="disk went away"):
+        with pytest.raises(LedgerWriteFailed, match="disk went away"):
             session.save(_fix(step.snippet))
     return session.data_file.read_text(encoding="utf-8").splitlines()[0]
 
@@ -741,3 +745,49 @@ def test_crashed_save_on_one_of_two_flags_drops_the_other_as_a_repair(
     assert set(run.repairs) == {ledger.Instance(raw, 300), ledger.Instance(raw, 1200)}
     assert failures_for(tmp_path, FLAG) == ()
     assert opened.to_fetch == (ledger.Instance(pending, 700),)
+
+
+def test_save_refuses_a_step_that_is_no_longer_current(tmp_path: Path) -> None:
+    raw = _line("alpha", [700])
+    other = _line("beta", [700])
+    session = _session(tmp_path, [raw, other], [_row(raw, 700), _row(other, 700)])
+    before = session.data_file.read_text(encoding="utf-8")
+    shown = session.current
+    assert shown is not None
+    session.skip()
+    result = session.save(_fix(shown.snippet), expected=shown)
+    assert (result.ok, result.reason, result.dropped) == (False, "stale", 0)
+    assert session.data_file.read_text(encoding="utf-8") == before
+    assert len(failures_for(tmp_path, FLAG)) == 2
+    assert session.completed == 0
+
+
+def test_save_with_the_current_step_as_expected_saves(tmp_path: Path) -> None:
+    raw = _line("alpha", [700])
+    session = _session(tmp_path, [raw], [_row(raw, 700)])
+    shown = session.current
+    assert shown is not None
+    result = session.save(_fix(shown.snippet), expected=shown)
+    assert result.ok
+    assert result.dropped == 1
+
+
+def test_a_ledger_failure_of_any_kind_after_the_file_write_is_signalled(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    raw = _line("alpha", [700])
+    other = _line("beta", [700])
+    session = _session(tmp_path, [raw, other], [_row(raw, 700), _row(other, 700)])
+    step = session.current
+    assert step is not None
+
+    def corrupt(*_args: object) -> None:
+        msg = "ledger is not valid JSON"
+        raise ValueError(msg)
+
+    monkeypatch.setattr(ledger, "_save_ledger", corrupt)
+    with pytest.raises(LedgerWriteFailed, match="not valid JSON") as caught:
+        session.save(_fix(step.snippet))
+    assert isinstance(caught.value.__cause__, ValueError)
+    assert session.data_file.read_text(encoding="utf-8").splitlines()[0] != raw
+    assert session.completed == 0

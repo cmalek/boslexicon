@@ -5,7 +5,8 @@ The ledger reasons come from ``resolve`` (ADR 0002): ``no-query``,
 ``fetch`` and ``region`` from the judgment itself, and the edit refusals of
 :func:`~boslexicon.reconcile.edit.replace_gap`. The save refusals
 ``flag``, ``file`` and ``newline`` come from
-:func:`~boslexicon.reconcile.edit.splice_line` (ADR 0004).
+:func:`~boslexicon.reconcile.edit.splice_line` (ADR 0004), and ``stale``
+from :meth:`~boslexicon.services.review_session.ReviewSession.save`.
 """
 
 from __future__ import annotations
@@ -29,6 +30,9 @@ REASON_WORDS: dict[str, str] = {
         "would change the line count or final newline."
     ),
     "newline": "The snippet contains a line break.",
+    "stale": (
+        "The line on screen is no longer the current one; the screen was refreshed."
+    ),
 }
 
 

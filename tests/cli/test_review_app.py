@@ -13,6 +13,7 @@ import threading
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+import pytest
 from textual.widgets import Footer, ProgressBar, Static, TextArea
 from textual.widgets._footer import FooterKey
 
@@ -25,8 +26,9 @@ from boslexicon.cli.review_app.entry_pane import render_no_entry
 from boslexicon.cli.review_app.reasons import REASON_WORDS
 from boslexicon.cli.review_app.snippet_field import SnippetField
 from boslexicon.models.bt_entry import BTEntry, BTExample, BTInline, BTSense
-from boslexicon.reconcile import edit, resolve
+from boslexicon.reconcile import edit, ledger, resolve
 from boslexicon.reconcile.ledger import Failure, _save_ledger, failures_for
+from boslexicon.services import review_session
 from boslexicon.services.entry_provider import (
     PROBLEM_NO_ENTRY_RECORDED,
     PROBLEMS,
@@ -290,6 +292,87 @@ def test_refusal_is_shown_in_words_and_text_is_kept(tmp_path) -> None:
     assert text.startswith("z")
     assert FLAG in text
     assert header.startswith("alpha")
+    assert session.data_file.read_text(encoding="utf-8") == before
+
+
+@pytest.mark.parametrize("error", [OSError("disk full"), ValueError("bad json")])
+def test_a_ledger_failure_after_the_file_write_is_reported_and_refreshed(
+    tmp_path, monkeypatch, error
+) -> None:
+    session = _two_lines(tmp_path)
+    alpha, beta = session.data_file.read_text(encoding="utf-8").splitlines()
+
+    def boom(*_args: object) -> None:
+        raise error
+
+    monkeypatch.setattr(ledger, "_save_ledger", boom)
+
+    async def scenario(pilot, app):
+        await pilot.press("f", "i", "x", "ctrl+s")
+        await pilot.pause()
+        first = _status(app), _plain(app, "#header"), app.query_one(SnippetField).text
+        await pilot.press("ctrl+s")
+        await pilot.pause()
+        return first, app._step
+
+    (status, header, text), step = _run(session, scenario)
+    assert "the data file was written" in status
+    assert "ledger was not updated" in status
+    assert "resolve" in status
+    assert str(error) in status
+    # The screen moved to the session's real current step: the beta line.
+    assert header.startswith("beta")
+    assert step == session.current
+    assert step.failures[0].raw_line == beta
+    assert FLAG in text
+    # The second Ctrl+S did not put the alpha snippet into the beta line.
+    lines = session.data_file.read_text(encoding="utf-8").splitlines()
+    assert lines[0] != alpha
+    assert lines[0].count("fix") == 1
+    assert lines[1] == beta
+
+
+def test_a_failure_before_the_file_write_says_the_file_is_unchanged(
+    tmp_path, monkeypatch
+) -> None:
+    session = _two_lines(tmp_path)
+    before = session.data_file.read_text(encoding="utf-8")
+
+    def denied(*_args: object) -> None:
+        msg = "permission denied"
+        raise PermissionError(msg)
+
+    monkeypatch.setattr(review_session, "atomic_write_text", denied)
+
+    async def scenario(pilot, app):
+        await pilot.press("f", "i", "x", "ctrl+s")
+        await pilot.pause()
+        return _status(app), _plain(app, "#header"), app.query_one(SnippetField).text
+
+    status, header, text = _run(session, scenario)
+    assert status == "not saved — the data file was not changed: permission denied"
+    assert header.startswith("alpha")
+    # The step did not move, so the edit stays in the field.
+    assert "fix" in text
+    assert session.data_file.read_text(encoding="utf-8") == before
+
+
+def test_a_save_for_a_step_no_longer_current_is_refused(tmp_path) -> None:
+    session = _two_lines(tmp_path)
+    before = session.data_file.read_text(encoding="utf-8")
+
+    async def scenario(pilot, app):
+        await pilot.press("f", "i", "x")
+        # Something moved the session on behind the screen's back.
+        session.skip()
+        await pilot.press("ctrl+s")
+        await pilot.pause()
+        return _status(app), _plain(app, "#header"), app._step
+
+    status, header, step = _run(session, scenario)
+    assert REASON_WORDS["stale"] in status
+    assert header.startswith("beta")
+    assert step == session.current
     assert session.data_file.read_text(encoding="utf-8") == before
 
 
