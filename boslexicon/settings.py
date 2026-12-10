@@ -1,6 +1,7 @@
 """
 Settings management for boslexicon.
 """
+
 from __future__ import annotations
 
 import os
@@ -69,7 +70,10 @@ class Settings(BaseSettings):
     )
     bosworth_toller_cache_dir: str = Field(
         default="reconcile/cache",
-        description="Directory for cached bosworthtoller.com entry pages, relative to the repository root",
+        description=(
+            "Directory for cached bosworthtoller.com entry pages, relative to the "
+            "repository root"
+        ),
     )
 
     @classmethod
@@ -85,6 +89,11 @@ class Settings(BaseSettings):
         Load settings from file with cascading configuration.
 
         Args:
+            settings_cls: Settings class
+            init_settings: Initial settings
+            env_settings: Environment settings
+            dotenv_settings: Dotenv settings
+            file_secret_settings: File secret settings
             config_file: Optional path to configuration file
 
         Returns:
@@ -101,17 +110,13 @@ class Settings(BaseSettings):
                 / "boslexicon.toml"
             )
         else:  # Unix-like
-            global_config = Path(
-                f"/etc/boslexicon.toml"
-            )
+            global_config = Path("/etc/boslexicon.toml")
 
         if global_config.exists():
             config_paths.append(global_config)
 
         # User home configuration
-        user_config = (
-            Path.home() / ".boslexicon.toml"
-        )
+        user_config = Path.home() / ".boslexicon.toml"
         if user_config.exists():
             config_paths.append(user_config)
 
@@ -120,9 +125,7 @@ class Settings(BaseSettings):
         if local_config.exists():
             config_paths.append(local_config)
 
-        config_file = os.environ.get(
-            "BOSLEXICON_CONFIG_FILE"
-        )
+        config_file = os.environ.get("BOSLEXICON_CONFIG_FILE")
         # Explicit configuration file (highest precedence)
         if config_file:
             explicit_config = Path(config_file)
@@ -135,7 +138,8 @@ class Settings(BaseSettings):
             config_file_path = config_paths[-1]
             return (TomlConfigSettingsSource(settings_cls, config_file_path.resolve()),)
 
-        # Fallback: return the defaults you were passed in, preserving SettingsConfigDict behavior
+        # Fallback: return the defaults you were passed in, preserving
+        # SettingsConfigDict behavior
         return (
             init_settings,
             env_settings,
@@ -162,9 +166,7 @@ class Settings(BaseSettings):
                 / "config.toml"
             )
         else:  # Unix-like
-            global_config = Path(
-                "/etc/boslexicon/config.toml"
-            )
+            global_config = Path("/etc/boslexicon/config.toml")
 
         if global_config.exists():
             paths.append(global_config)
