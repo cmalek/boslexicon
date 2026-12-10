@@ -33,11 +33,9 @@ from boslexicon.reconcile.edit import replace_gap
 from boslexicon.reconcile.fetch import (
     EntryPage,
     FetchError,
-    MissingRegionError,
     Response,
     Timeout,
     Transport,
-    entry_regions,
     fetch_entries,
 )
 from boslexicon.reconcile.ledger import (
@@ -51,6 +49,7 @@ from boslexicon.reconcile.ledger import (
 )
 from boslexicon.reconcile.lock import acquire
 from boslexicon.reconcile.query import choose_query
+from boslexicon.services.bt_parser import BTEntryParser, MissingRegionError
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -143,6 +142,10 @@ def _scan(text: str, flag: str) -> list[tuple[int, Instance]]:
     return scanned
 
 
+#: Reads the three entry regions from a page. Stateless, so one is shared.
+_PARSER = BTEntryParser()
+
+
 def _joined_regions(pages: Sequence[EntryPage]) -> tuple[list[str], str | None]:
     """
     Every region string read from `pages`'s Entry preview, examples
@@ -160,7 +163,10 @@ def _joined_regions(pages: Sequence[EntryPage]) -> tuple[list[str], str | None]:
     """
     regions: list[str] = []
     for page in pages:
-        page_regions = entry_regions(page.document)
+        page_regions = _PARSER.regions(page.document)
+        if page_regions is None:
+            msg = f"{page.url}: a region is missing from the page."
+            raise MissingRegionError(msg)
         regions.extend(
             [page_regions.preview, page_regions.examples, page_regions.search]
         )

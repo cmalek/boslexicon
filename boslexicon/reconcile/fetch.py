@@ -14,7 +14,6 @@ connection itself: every HTTP call goes through a caller-supplied
 from __future__ import annotations
 
 import json
-import re
 import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
@@ -50,23 +49,6 @@ _TOTAL_TIMEOUT = 90.0
 #: HTTP statuses that trigger exactly one retry of the same URL.
 _REDIRECT_STATUSES = (301, 302)
 
-#: Where the ``window.__NUXT__`` SSR-state script starts, and the tag
-#: it is embedded in.
-_NUXT_MARKER = "window.__NUXT__"
-_SCRIPT_CLOSE = "</script>"
-
-#: The two JS object keys read out of that script. Quoted from the
-#: spike note's Step 5.
-_BODY_MARKER = 'body:"'
-_SEARCH_MARKER = 'search:"'
-
-#: The rendered-DOM marker for one example citation. Quoted from the
-#: spike note's Step 5.
-_EXAMPLE_OPEN = '<li class="btd--entry-sense-example">'
-
-_LI_OPEN_RE = re.compile(r"<li\b", re.IGNORECASE)
-_LI_CLOSE_RE = re.compile(r"</li\s*>", re.IGNORECASE)
-
 #: Folds ``ð``, ``Ð``, ``þ``, and ``Þ`` to one character, for
 #: :func:`matching_entry_urls`'s membership test only. Per the ADR, the
 #: site is treated as matching either character there; no other letter
@@ -101,13 +83,6 @@ class FetchError(Exception):
     """A request to bosworthtoller.com could not be completed."""
 
 
-class MissingRegionError(ValueError):
-    """
-    One of the three entry-page regions -- the Entry preview, the
-    examples body, or the search snippet -- is missing from a document.
-    """
-
-
 @dataclass(frozen=True)
 class EntryPage:
     """
@@ -121,28 +96,6 @@ class EntryPage:
 
     url: str
     document: str
-
-
-@dataclass(frozen=True)
-class EntryRegions:
-    """
-    The three independent copies of an entry's text, named in the spike
-    note. The search-results page is not one of them.
-
-    Attributes:
-        preview: The entry's own ``body`` from the page's
-            ``window.__NUXT__`` payload: the first ``content.body``
-            string in that script, not a later related entry's ``body``.
-        examples: The rendered ``btd--entry-sense-example`` elements,
-            concatenated in document order.
-        search: The entry's own ``search`` string from the same
-            ``window.__NUXT__`` payload.
-
-    """
-
-    preview: str
-    examples: str
-    search: str
 
 
 def entry_url(result_id: int) -> str:
@@ -188,130 +141,6 @@ def matching_entry_urls(document: str, words: Sequence[str]) -> list[str]:
         if all(word.translate(_ETH_THORN_FOLD) in folded_text for word in words):
             urls.append(entry_url(item["id"]))
     return urls
-
-
-def _extract_js_string(script: str, value_start: int) -> str:
-    """
-    The raw (still-escaped) text of a JS double-quoted string literal
-    whose content starts at `value_start`, up to its closing quote.
-
-    Raises:
-        MissingRegionError: The string is never closed before `script`
-            ends.
-
-    """
-    i = value_start
-    length = len(script)
-    while i < length:
-        ch = script[i]
-        if ch == "\\":
-            i += 2
-            continue
-        if ch == '"':
-            return script[value_start:i]
-        i += 1
-    msg = "Unterminated string literal in the window.__NUXT__ payload."
-    raise MissingRegionError(msg)
-
-
-def _decode_js_string(raw: str) -> str:
-    """
-    Turn a JS double-quoted string literal's raw (still-escaped) inner
-    text into real text.
-
-    JS escapes this payload actually uses (``\\uXXXX``, ``\\"``,
-    ``\\n``, ``\\\\``) are also valid JSON escapes, so re-quoting and
-    decoding as JSON is exact.
-    """
-    return json.loads(f'"{raw}"')
-
-
-def _nuxt_script(document: str) -> str:
-    """The ``<script>`` tag's content starting at ``window.__NUXT__``."""
-    start = document.find(_NUXT_MARKER)
-    if start == -1:
-        msg = "No window.__NUXT__ payload in the document."
-        raise MissingRegionError(msg)
-    end = document.find(_SCRIPT_CLOSE, start)
-    if end == -1:
-        end = len(document)
-    return document[start:end]
-
-
-def _first_js_value(script: str, marker: str) -> str:
-    """The decoded value of the first ``marker`` key in `script`."""
-    at = script.find(marker)
-    if at == -1:
-        msg = f"No {marker!r} marker in the window.__NUXT__ payload."
-        raise MissingRegionError(msg)
-    raw = _extract_js_string(script, at + len(marker))
-    return _decode_js_string(raw)
-
-
-def _examples_region(document: str) -> str:
-    """
-    Every ``btd--entry-sense-example`` element's raw HTML, in document
-    order, joined by a newline.
-
-    A nested ``<li>`` (a reference, inside one example) is tracked by
-    depth, so an example's own closing ``</li>`` is found even when a
-    nested ``<li>...</li>`` closes first.
-
-    Raises:
-        MissingRegionError: No such element is in `document`, or one is
-            never closed.
-
-    """
-    pieces: list[str] = []
-    search_from = 0
-    while True:
-        start = document.find(_EXAMPLE_OPEN, search_from)
-        if start == -1:
-            break
-        pos = start + len(_EXAMPLE_OPEN)
-        depth = 1
-        while depth > 0:
-            next_open = _LI_OPEN_RE.search(document, pos)
-            next_close = _LI_CLOSE_RE.search(document, pos)
-            if next_close is None:
-                msg = "An examples <li> is never closed."
-                raise MissingRegionError(msg)
-            if next_open is not None and next_open.start() < next_close.start():
-                depth += 1
-                pos = next_open.end()
-            else:
-                depth -= 1
-                pos = next_close.end()
-        pieces.append(document[start:pos])
-        search_from = pos
-    if not pieces:
-        msg = "No btd--entry-sense-example elements in the document."
-        raise MissingRegionError(msg)
-    return "\n".join(pieces)
-
-
-def entry_regions(document: str) -> EntryRegions:
-    """
-    The three independent text regions of an entry page.
-
-    Args:
-        document: One entry page's raw HTML.
-
-    Raises:
-        MissingRegionError: The ``window.__NUXT__`` payload, its first
-            ``body:"..."`` key, its ``search:"..."`` key, or a rendered
-            ``btd--entry-sense-example`` element is missing. No other
-            field is substituted for a missing one.
-
-    Returns:
-        An :class:`EntryRegions` with all three regions filled in.
-
-    """
-    script = _nuxt_script(document)
-    preview = _first_js_value(script, _BODY_MARKER)
-    search_snippet = _first_js_value(script, _SEARCH_MARKER)
-    examples = _examples_region(document)
-    return EntryRegions(preview=preview, examples=examples, search=search_snippet)
 
 
 def _search_fields(words: Sequence[str], field: FieldName) -> list[dict]:

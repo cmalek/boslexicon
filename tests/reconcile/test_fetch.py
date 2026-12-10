@@ -19,16 +19,16 @@ import pytest
 from boslexicon.reconcile.fetch import (
     EntryPage,
     FetchError,
-    MissingRegionError,
     Response,
     Timeout,
-    entry_regions,
     entry_url,
     fetch_entries,
     matching_entry_urls,
     resolve_cache_dir,
     search_url,
 )
+from boslexicon.models.bt_entry import BTRegions
+from boslexicon.services.bt_parser import BTEntryParser
 
 FIXTURES = Path(__file__).parent / "fixtures"
 
@@ -161,12 +161,18 @@ class TestMatchingEntryUrls:
         assert urls == []
 
 
+def _regions(document: str) -> BTRegions:
+    regions = BTEntryParser().regions(document)
+    assert regions is not None
+    return regions
+
+
 class TestEntryRegions:
-    """``entry_regions`` reads the saved entry-page fixture."""
+    """``BTEntryParser.regions`` reads the saved entry-page fixture."""
 
     def test_preview_examples_and_search_all_contain_both_words(self):
         document = _read_fixture("entry.html")
-        regions = entry_regions(document)
+        regions = _regions(document)
         for word in WORDS:
             assert word in regions.preview
             assert word in regions.examples
@@ -174,30 +180,26 @@ class TestEntryRegions:
 
     def test_does_not_read_regions_from_the_search_results_fixture(self):
         document = _read_fixture("search.html")
-        with pytest.raises(MissingRegionError):
-            entry_regions(document)
+        assert BTEntryParser().regions(document) is None
 
     def test_missing_nuxt_payload_raises(self):
         document = (
             '<html><body><li class="btd--entry-sense-example">x</li>'
             "</body></html>"
         )
-        with pytest.raises(MissingRegionError):
-            entry_regions(document)
+        assert BTEntryParser().regions(document) is None
 
     def test_missing_examples_marker_raises(self):
         document = _entry_document(
             preview="preview text", examples_html="", search_text="search text"
         ).replace('class="btd--entry-sense-example"', 'class="something-else"')
-        with pytest.raises(MissingRegionError):
-            entry_regions(document)
+        assert BTEntryParser().regions(document) is None
 
     def test_missing_search_marker_raises(self):
         document = _entry_document(
             preview="preview text", examples_html="x", search_text="search text"
         ).replace('search:"search text"', "")
-        with pytest.raises(MissingRegionError):
-            entry_regions(document)
+        assert BTEntryParser().regions(document) is None
 
     def test_takes_the_first_body_occurrence_not_a_later_one(self):
         # Mirrors entry.html: the entry's own `body:"..."` key occurs
@@ -211,7 +213,7 @@ class TestEntryRegions:
             '}},{content:{body:"second value"}}]}})();</script>'
             "</body></html>"
         )
-        regions = entry_regions(document)
+        regions = _regions(document)
         assert regions.preview == "first value"
 
 
