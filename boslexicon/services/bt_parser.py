@@ -17,6 +17,7 @@ from ..models.bt_entry import (
     BTEtymologyItem,
     BTExample,
     BTGrammar,
+    BTInformation,
     BTInline,
     BTLink,
     BTSense,
@@ -326,6 +327,46 @@ class _PageParser:
                     target.append(ref)
         return linked, similar
 
+    def _dictionary_links(self) -> list[BTLink]:
+        anchors = self._root.xpath(
+            f"//a[{_has_class('btd--entry-database-link')}]"
+        )
+        return [BTLink(name=_text(a), url=a.get("href") or "") for a in anchors]
+
+    def _information(self) -> BTInformation | None:
+        box = self._first("section", "btd--entry-information")
+        if box is None:
+            return None
+        paragraphs = box.xpath(".//p")
+        checked = box.xpath(".//strong[contains(., 'Checked')]")
+        images = box.xpath(f".//div[{_has_class('btd--image-pin-pan')}]//img")
+        return BTInformation(
+            citation=_text(paragraphs[0]) if paragraphs else None,
+            checked=" ".join((checked[0].tail or "").split()) or None
+            if checked
+            else None,
+            scanned_page=images[0].get("src") if images else None,
+        )
+
+    def _navigation(self) -> tuple[BTEntryRef | None, BTEntryRef | None]:
+        nav = self._first("div", "btd--entry-navigation")
+        if nav is None:
+            return None, None
+        cells = nav.xpath("./div")
+        if not cells:
+            return None, None
+
+        def ref(cell: html.HtmlElement) -> BTEntryRef | None:
+            for anchor in cell.xpath("./a[@href]"):
+                found = self._entry_ref(anchor.get("href"), None)
+                if found is not None:
+                    return found
+            return None
+
+        previous = ref(cells[0])
+        following = ref(cells[-1]) if len(cells) > 1 else None
+        return previous, following
+
     def _preface(self, body: html.HtmlElement) -> str | None:
         wrapper = body.xpath("./div")
         if not wrapper or not len(wrapper[0]):
@@ -359,6 +400,7 @@ class _PageParser:
         if leading is not None:
             senses.insert(0, leading)
         linked, similar = self._cross_references()
+        previous, following = self._navigation()
         return BTEntry(
             entry_id=self._entry_id,
             headword=headword,
@@ -369,6 +411,10 @@ class _PageParser:
             derived_forms=self._derived_forms(),
             linked=linked,
             similar=similar,
+            dictionary_links=self._dictionary_links(),
+            information=self._information(),
+            previous=previous,
+            next=following,
             preface=self._preface(body),
             senses=senses,
             warnings=self._warnings,

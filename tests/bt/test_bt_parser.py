@@ -271,3 +271,27 @@ def test_similar_entries_051655() -> None:
     entry = parse("051655")
     assert entry.similar == [BTEntryRef(entry_id="018439", headword="healsed")]
     assert entry.linked == []
+
+
+def test_links_information_navigation_000465() -> None:
+    entry = parse("000465")
+    assert [link.name for link in entry.dictionary_links] == [
+        "oed",
+        "ned",
+        "med",
+        "doe",
+        "doec",
+        "pie",
+    ]
+    assert entry.information is not None
+    assert (entry.information.citation or "").startswith("Bosworth, Joseph.")
+    assert entry.information.checked == "1"
+    assert entry.information.scanned_page == "/images-dictionary/bt_b0011.jpg"
+    assert entry.previous == BTEntryRef(entry_id="000464", headword=None)
+    assert entry.next == BTEntryRef(entry_id="000466", headword=None)
+
+
+def test_navigation_048274() -> None:
+    entry = parse("048274")
+    assert entry.previous == BTEntryRef(entry_id="048273", headword=None)
+    assert entry.next == BTEntryRef(entry_id="048275", headword=None)
