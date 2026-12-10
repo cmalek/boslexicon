@@ -14,7 +14,12 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from boslexicon.reconcile.ledger import Failure, Instance, failures_for
+from boslexicon.reconcile.ledger import (
+    LEDGER_FILENAME,
+    Failure,
+    Instance,
+    failures_for,
+)
 from boslexicon.services.review_window import Window, WindowPlanner
 
 if TYPE_CHECKING:
@@ -49,13 +54,133 @@ def line_number(data_file: Path, raw_line: str) -> int | None:
         ``data_file`` or occurs more than once.
 
     """
-    text = Path(data_file).read_text(encoding="utf-8")
-    matches = [
-        index
-        for index, line in enumerate(text.splitlines(), start=1)
-        if line == raw_line
-    ]
-    return matches[0] if len(matches) == 1 else None
+    return _LineIndex(data_file).number(raw_line)
+
+
+def _signature(path: Path) -> tuple[int, int] | None:
+    """
+    Take a cheap fingerprint of a file without reading it.
+
+    Args:
+        path: The file to stat.
+
+    Returns:
+        The modification time in nanoseconds and the size in bytes, or
+        ``None`` when the file does not exist.
+
+    """
+    try:
+        stat = path.stat()
+    except FileNotFoundError:
+        return None
+    return (stat.st_mtime_ns, stat.st_size)
+
+
+class _LineIndex:
+    """
+    Map each line of a data file to where it first occurs and how often.
+
+    The file is read once per stat signature (modification time and size);
+    a rewritten file is read again on the next lookup.
+
+    Args:
+        data_file: The dictionary text file to index.
+
+    """
+
+    def __init__(self, data_file: Path) -> None:
+        """
+        Store the path; nothing is read until the first lookup.
+
+        Args:
+            data_file: The dictionary text file to index.
+
+        """
+        #: The dictionary text file to index.
+        self._data_file = data_file
+        #: The signature the index was built from.
+        self._signature: tuple[int, int] | None = None
+        #: Line text to its first 1-based index and its occurrence count.
+        self._lines: dict[str, tuple[int, int]] = {}
+        #: Whether the index has been built at least once.
+        self._built = False
+
+    def number(self, raw_line: str) -> int | None:
+        """
+        Look up the 1-based index of a line that occurs exactly once.
+
+        Args:
+            raw_line: The exact raw line to find.
+
+        Returns:
+            The line number, or ``None`` when the line is missing or occurs
+            more than once.
+
+        """
+        signature = _signature(self._data_file)
+        if not self._built or signature != self._signature:
+            self._build()
+            self._signature = signature
+        found = self._lines.get(raw_line)
+        if found is None or found[1] != 1:
+            return None
+        return found[0]
+
+    def _build(self) -> None:
+        """Read the data file and index its lines."""
+        text = self._data_file.read_text(encoding="utf-8")
+        lines: dict[str, tuple[int, int]] = {}
+        for index, line in enumerate(text.splitlines(), start=1):
+            first, count = lines.get(line, (index, 0))
+            lines[line] = (first, count + 1)
+        self._lines = lines
+        self._built = True
+
+
+class _LedgerRows:
+    """
+    Serve one flag's ledger rows, reloading only when ``ledger.json`` changes.
+
+    Args:
+        state_dir: Where ``ledger.json`` lives.
+        flag: The flag whose rows to serve.
+
+    """
+
+    def __init__(self, state_dir: Path, flag: str) -> None:
+        """
+        Store the location; nothing is read until the first access.
+
+        Args:
+            state_dir: Where ``ledger.json`` lives.
+            flag: The flag whose rows to serve.
+
+        """
+        #: Where ``ledger.json`` lives.
+        self._state_dir = state_dir
+        #: The flag whose rows to serve.
+        self._flag = flag
+        #: The signature of the ledger the rows were loaded from.
+        self._signature: tuple[int, int] | None = None
+        #: The rows loaded, in ledger order.
+        self._rows: tuple[Failure, ...] = ()
+        #: Whether the rows have been loaded at least once.
+        self._loaded = False
+
+    def rows(self) -> tuple[Failure, ...]:
+        """
+        Return the flag's rows, reloading when the ledger file changed.
+
+        Returns:
+            The flag's ledger rows, in ledger order.
+
+        """
+        signature = _signature(self._state_dir / LEDGER_FILENAME)
+        if not self._loaded or signature != self._signature:
+            self._rows = failures_for(self._state_dir, self._flag)
+            self._signature = signature
+            self._loaded = True
+        return self._rows
 
 
 @dataclass(frozen=True)
@@ -100,8 +225,13 @@ class ReviewSession:
     Rows are skipped by their origin, so a skip survives a re-keyed row. The
     window width and whole-line mode belong to the current step only; moving
     on with :meth:`skip` or :meth:`back`, or calling :meth:`reset`, returns
-    them to their original values. Nothing is cached: the ledger and the data
-    file are read each time they are needed, so edits made elsewhere show up.
+    them to their original values. Skipping in whole-line mode skips every
+    unskipped row of the line, and :meth:`back` restores them together.
+
+    The ledger rows and a line index of the data file are cached, each keyed
+    by the file's stat signature (modification time and size). Every access
+    does one cheap ``stat`` per file and re-reads only a file whose signature
+    changed, so edits made elsewhere, including by the save path, show up.
 
     Args:
         data_file: The dictionary text file the rows belong to.
@@ -135,6 +265,10 @@ class ReviewSession:
         self.state_dir = Path(state_dir)
         #: The flag under review.
         self.flag = flag
+        #: The cached ledger rows of the flag.
+        self._ledger = _LedgerRows(self.state_dir, flag)
+        #: The cached line index of the data file.
+        self._lines = _LineIndex(self.data_file)
         #: The planner the session started with, restored by ``reset``.
         self._original_planner = planner or WindowPlanner()
         #: The planner in use for the current step.
@@ -158,7 +292,7 @@ class ReviewSession:
             The number of unskipped rows.
 
         """
-        return len(self._live(failures_for(self.state_dir, self.flag)))
+        return len(self._live(self._ledger.rows()))
 
     @property
     def completed(self) -> int:
@@ -191,7 +325,7 @@ class ReviewSession:
             The current step, or ``None`` when no unskipped row remains.
 
         """
-        rows = failures_for(self.state_dir, self.flag)
+        rows = self._ledger.rows()
         live = self._live(rows)
         if not live:
             return None
@@ -351,7 +485,7 @@ class ReviewSession:
             window=window,
             snippet=line[window.start : window.end],
             headword=opening_token(line),
-            line_number=line_number(self.data_file, line),
+            line_number=self._lines.number(line),
             position=index + 1,
             line_flags=count,
         )

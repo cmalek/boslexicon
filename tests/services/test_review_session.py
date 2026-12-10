@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+import os
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
 
+from boslexicon.reconcile import ledger
 from boslexicon.reconcile.ledger import Failure, _save_ledger
 from boslexicon.services.review_session import ReviewSession
 
 if TYPE_CHECKING:
-    from pathlib import Path
+    import pytest
 
 FLAG = "UNCERTAIN"
 _WORDS = "lorem ipsum dolor sit amet consectetur adipiscing elit sed do "
@@ -239,3 +242,83 @@ def test_cursor_line_is_preferred_for_the_next_step(tmp_path: Path) -> None:
     step = session.current
     assert step is not None
     assert step.failures[0].raw_line == a
+
+
+class _Counter:
+    """Count ledger loads and data-file reads made through patched hooks."""
+
+    def __init__(self, monkeypatch: pytest.MonkeyPatch, data_file: Path) -> None:
+        self.ledger_loads = 0
+        self.data_reads = 0
+        real_load = ledger._load_ledger
+        real_read = Path.read_text
+
+        def load(directory: Path) -> list[Failure]:
+            self.ledger_loads += 1
+            return real_load(directory)
+
+        def read(path: Path, *args: Any, **kwargs: Any) -> str:
+            if path == data_file:
+                self.data_reads += 1
+            return real_read(path, *args, **kwargs)
+
+        monkeypatch.setattr(ledger, "_load_ledger", load)
+        monkeypatch.setattr(Path, "read_text", read)
+
+
+def _touch_later(path: Path) -> None:
+    """Move ``path``'s mtime forward so its stat signature changes."""
+    stat = path.stat()
+    os.utime(path, ns=(stat.st_atime_ns, stat.st_mtime_ns + 5_000_000_000))
+
+
+def test_repeated_access_loads_the_ledger_and_data_file_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    a, b = _line("alpha", [700]), _line("beta", [700])
+    session = _session(tmp_path, [a, b], [_row(a, 700), _row(b, 700)])
+    counter = _Counter(monkeypatch, session.data_file)
+    for _ in range(3):
+        assert session.current is not None
+        assert session.remaining == 2
+        assert session.skipped == 0
+    session.widen()
+    assert session.current is not None
+    session.skip()
+    assert session.current is not None
+    assert session.remaining == 1
+    assert counter.ledger_loads == 1
+    assert counter.data_reads == 1
+
+
+def test_rewritten_ledger_is_picked_up(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    a, b = _line("alpha", [700]), _line("beta", [700])
+    session = _session(tmp_path, [a, b], [_row(a, 700)])
+    counter = _Counter(monkeypatch, session.data_file)
+    assert session.remaining == 1
+    _save_ledger(tmp_path, [_row(a, 700), _row(b, 700)])
+    _touch_later(tmp_path / "ledger.json")
+    assert session.remaining == 2
+    assert counter.ledger_loads == 2
+    step = session.current
+    assert step is not None
+    assert counter.ledger_loads == 2
+
+
+def test_rewritten_data_file_is_picked_up(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    a, b = _line("alpha", [700]), _line("beta", [700])
+    session = _session(tmp_path, [a, b], [_row(a, 700)])
+    counter = _Counter(monkeypatch, session.data_file)
+    step = session.current
+    assert step is not None
+    assert step.line_number == 1
+    session.data_file.write_text(f"first\n{b}\n{a}\n", encoding="utf-8")
+    _touch_later(session.data_file)
+    step = session.current
+    assert step is not None
+    assert step.line_number == 3
+    assert counter.data_reads == 2
