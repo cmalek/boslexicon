@@ -2,10 +2,11 @@
 Fetch bosworthtoller.com advanced-search results and entry pages, and
 cache entry pages on disk by their numeric id.
 
-The request shape (method, URL, and the single ``q`` parameter), the
-cache-hit rule, and the three independent text regions on an entry page
-all come from
-``docs/superpowers/spikes/2026-12-08-advanced-search.md``. This module
+The request shape (method, URL, and the single ``q`` parameter) and the
+cache-hit rule come from
+``docs/superpowers/spikes/2026-12-08-advanced-search.md``. The three
+text regions of an entry page are read by
+:meth:`boslexicon.services.bt_parser.BTEntryParser.regions`. This module
 does not read ``data/oe_bt.txt`` and does not choose a query; see
 :mod:`boslexicon.reconcile.query` for that. It never opens a network
 connection itself: every HTTP call goes through a caller-supplied

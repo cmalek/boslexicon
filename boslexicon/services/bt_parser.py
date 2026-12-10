@@ -506,9 +506,10 @@ class _PageParser:
         if self._is(node, "div", "btd--entry-section-title"):
             self._add_text(out, _text(node), drop_separators=False)
             return
-        if node.tag not in PLAIN_TAGS or self._tokens(node):
-            label = f"{node.tag}.{' '.join(sorted(self._tokens(node)))}"
-            self._warnings.append(label)
+        tokens = self._tokens(node)
+        plain = node.tag in PLAIN_TAGS and not tokens
+        if not plain and not tokens & IGNORED_CLASSES:
+            self._warnings.append(f"{node.tag}.{' '.join(sorted(tokens))}")
         self._add_text(out, node.text_content(), drop_separators=False)
 
     def _warn_unknown(self, element: html.HtmlElement) -> None:
@@ -815,17 +816,18 @@ class _PageParser:
 
         """
         out: list[BTInline] = []
-        loose: list[BTExample] = []
+        examples: list[BTExample] = []
         self._add_text(out, wrapper.text, drop_separators=True)
         for position, child in enumerate(wrapper):
             if position == 0 and child.tag is etree.Comment:
                 continue  # its tail is the preface
             if self._is(child, "li", "btd--entry-sense-example"):
-                loose.append(self._example(child))
+                examples.append(self._example(child))
+            elif self._is(child, "ul", "btd--entry-sense-examples"):
+                examples.extend(self._list_examples(child))
             elif not (self._is_sense(child) or self._ends_definition(child)):
                 self._add_node(out, child)
             self._add_text(out, child.tail, drop_separators=True)
-        examples = self._examples(wrapper) + loose
         if not out and not examples:
             return None
         return BTSense(label="", definition=out, examples=examples, children=[])
@@ -1100,7 +1102,10 @@ class _PageParser:
 
 class BTEntryParser:
     """
-    Parse entry pages. Stateless: each call builds its own page parser.
+    Parse bosworthtoller.com entry pages into :class:`BTEntry` models.
+
+    Stateless and free of I/O: each call takes page text and builds its own
+    per-page parser, so one instance can be shared.
 
     """
 
@@ -1122,7 +1127,7 @@ class BTEntryParser:
             preview = _first_js_value(script, _BODY_MARKER)
             search = _first_js_value(script, _SEARCH_MARKER)
             examples = _examples_region(document)
-        except MissingRegionError:
+        except ValueError:  # MissingRegionError, or a bad escape in the payload
             return None
         return BTRegions(preview=preview, examples=examples, search=search)
 

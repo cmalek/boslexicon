@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import pytest
 
@@ -27,8 +28,10 @@ from boslexicon.reconcile.fetch import (
     resolve_cache_dir,
     search_url,
 )
-from boslexicon.models.bt_entry import BTRegions
 from boslexicon.services.bt_parser import BTEntryParser
+
+if TYPE_CHECKING:
+    from boslexicon.models.bt_entry import BTRegions
 
 FIXTURES = Path(__file__).parent / "fixtures"
 

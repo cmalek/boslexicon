@@ -37,7 +37,7 @@ def _entry_document(*, preview: str, examples_html: str, search_text: str) -> st
     """
     A minimal synthetic entry page carrying the three regions a real
     entry page carries, matching the shape read by
-    :func:`boslexicon.reconcile.fetch.entry_regions`.
+    :meth:`boslexicon.services.bt_parser.BTEntryParser.regions`.
     """
     preview_js = json.dumps(preview)[1:-1]
     search_js = json.dumps(search_text)[1:-1]

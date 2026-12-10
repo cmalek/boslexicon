@@ -10,3 +10,4 @@ repository root. A later yes is written there first.
 
    0001-bt-readings-lock-one-printed-shape-at-a-time
    0002-resolve-flags-by-a-main-run-and-a-manual-fix-ledger
+   0003-parse-bosworthtoller-entry-pages-into-a-typed-entry-model

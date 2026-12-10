@@ -407,3 +407,34 @@ def test_unknown_element_in_an_embedded_box_is_warned() -> None:
         "</section>"
     )
     assert any("blink" in w for w in parse_body(body).warnings)
+
+
+def test_bad_js_escape_in_the_payload_means_no_regions() -> None:
+    document = (
+        '<html><body><li class="btd--entry-sense-example">e</li>'
+        '<script>window.__NUXT__=({body:"a\\x41",search:"s"});</script>'
+        "</body></html>"
+    )
+    assert BTEntryParser().regions(document) is None
+
+
+def test_entry_level_examples_keep_page_order() -> None:
+    body = (
+        '<li class="btd--entry-sense-example">first</li>'
+        '<ul class="btd--entry-sense-examples">'
+        '<li class="btd--entry-sense-example">second</li></ul>'
+        '<li class="btd--entry-sense-example">third</li>'
+    )
+    examples = parse_body(body).senses[0].examples
+    assert [joined(e.original) for e in examples] == ["first", "second", "third"]
+
+
+def test_ignored_classes_are_kept_as_text_without_a_warning() -> None:
+    body = (
+        '<section class="btd--entry-sense" data-num="I.">'
+        '<div class="btd--entry-definition">a'
+        '<span class="btd--add-comma">b</span></div></section>'
+    )
+    entry = parse_body(body)
+    assert "b" in joined(entry.senses[0].definition)
+    assert entry.warnings == []
