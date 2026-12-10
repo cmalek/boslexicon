@@ -166,6 +166,9 @@ Keys
      - Toggle between the snippet and the whole line.
    * - ``Tab`` / ``Shift+Tab``
      - Move focus between the panes and the field.
+   * - ``Enter``
+     - On the focused raw-line pane, expand or fold the raw line. In the
+       edit field it inserts nothing.
    * - ``Ctrl+Q``
      - Quit. Nothing is written.
 

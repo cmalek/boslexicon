@@ -182,19 +182,21 @@ class TestReviewCommand:
     def test_review_still_fails_when_resolve_holds_the_lock(
         self, runner, tmp_path, monkeypatch
     ):
-        """A held reconcile lock stops review before the app runs."""
-        from boslexicon.cli.review_app.app import ReviewApp
-        from boslexicon.reconcile.lock import acquire
+        """A held reconcile lock stops review before the app ever runs."""
+        import os
 
+        from boslexicon.cli.review_app.app import ReviewApp
+        from boslexicon.reconcile.lock import LOCK_FILENAME, acquire
+
+        cli_module = importlib.import_module("boslexicon.cli.cli")
         data_file = tmp_path / "oe_bt.txt"
         data_file.write_text("alpha UNCERTAIN omega\n", encoding="utf-8")
         state_dir = tmp_path / "state"
+        app_runs: list[bool] = []
+        errors: list[str] = []
 
-        def _no_app(self):
-            msg = "the app must not run without the lock"
-            raise AssertionError(msg)
-
-        monkeypatch.setattr(ReviewApp, "run", _no_app)
+        monkeypatch.setattr(ReviewApp, "run", lambda self: app_runs.append(True))
+        monkeypatch.setattr(cli_module, "print_error", errors.append)
 
         with acquire(state_dir):
             result = runner.invoke(
@@ -211,6 +213,11 @@ class TestReviewCommand:
                     str(state_dir),
                 ],
             )
+            holder = (state_dir / LOCK_FILENAME).read_text(encoding="utf-8")
 
+        assert isinstance(result.exception, SystemExit)
         assert result.exit_code == 1
-        assert not (state_dir / "run.json").exists()
+        assert errors
+        assert "reconcile lock held" in errors[0]
+        assert app_runs == []
+        assert holder == str(os.getpid())
