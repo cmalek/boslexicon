@@ -16,6 +16,7 @@ from textual import events
 from textual.app import App, ComposeResult
 from textual.keys import _character_to_key
 from textual.widgets import TextArea
+from textual.widgets.text_area import Selection
 
 from boslexicon.cli.review_app.snippet_field import OE_KEY_ALIASES, SnippetField
 
@@ -137,6 +138,8 @@ def test_alt_a_after_a_letter_composes_onto_the_next_key_only() -> None:
 
 
 def test_held_enter_and_crlf_paste_never_add_a_break() -> None:
+    # Discrete ``enter`` presses stand in for a held key: the key handler is
+    # stateless, so each repeat is handled exactly like the first.
     async def scenario(pilot: Pilot[None], field: SnippetField) -> str:
         await pilot.press("x", "enter", "enter", "enter", "enter", "ctrl+j", "y")
         field.post_message(
@@ -169,3 +172,74 @@ def test_insert_text_inserts_at_the_cursor_and_composes() -> None:
         return first, field.text
 
     assert _run(scenario) == ("aþb", "ā")
+
+
+def test_typed_alias_over_a_selection_replaces_it_and_leaves_a_cursor() -> None:
+    async def scenario(pilot: Pilot[None], field: SnippetField) -> tuple[str, str]:
+        await _reset(pilot, field, "abc")
+        field.select_all()
+        await pilot.press("alt+t")
+        first = field.text
+        await pilot.press("x")
+        return first, field.text
+
+    assert _run(scenario) == ("þ", "þx")
+
+
+def test_paste_and_insert_text_over_a_selection_leave_a_cursor() -> None:
+    async def scenario(pilot: Pilot[None], field: SnippetField) -> tuple[str, str]:
+        await _reset(pilot, field, "abc")
+        field.select_all()
+        field.insert_text("þ")
+        await pilot.press("x")
+        first = field.text
+        await _reset(pilot, field, "abc")
+        field.select_all()
+        field.post_message(events.Paste("p\nq"))
+        await pilot.pause()
+        await pilot.press("x")
+        return first, field.text
+
+    assert _run(scenario) == ("þx", "p qx")
+
+
+def test_combining_mark_over_a_selection_composes_onto_the_preceding_letter() -> None:
+    async def scenario(pilot: Pilot[None], field: SnippetField) -> str:
+        await _reset(pilot, field, "ab")
+        field.selection = Selection((0, 1), (0, 2))
+        field.insert_text(MACRON)
+        return field.text
+
+    assert _run(scenario) == "ā"
+
+
+def test_ctrl_v_pastes_one_flat_nfc_line() -> None:
+    async def scenario(pilot: Pilot[None], field: SnippetField) -> str:
+        pilot.app.copy_to_clipboard("a\nb\tc" + "a" + MACRON)
+        await pilot.press("ctrl+v")
+        return field.text
+
+    result = _run(scenario)
+    assert result == "a b cā"
+    assert unicodedata.is_normalized("NFC", result)
+
+
+def test_load_text_and_the_text_setter_flatten_and_normalise() -> None:
+    async def scenario(
+        pilot: Pilot[None],  # noqa: ARG001
+        field: SnippetField,
+    ) -> tuple[str, str]:
+        field.text = "ba" + MACRON + "x\r\ny"
+        first = field.text
+        field.load_text("p\tq\n")
+        return first, field.text
+
+    assert _run(scenario) == ("bāx y", "p q ")
+
+
+def test_control_key_after_alt_a_does_not_compose() -> None:
+    async def scenario(pilot: Pilot[None], field: SnippetField) -> str:
+        await pilot.press("alt+a", "ctrl+e", "e")
+        return field.text
+
+    assert _run(scenario) == "e"

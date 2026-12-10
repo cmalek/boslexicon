@@ -10,13 +10,16 @@ from textual.widgets import TextArea
 
 if TYPE_CHECKING:
     from textual import events
+    from textual.widgets.text_area import Location
 
 # The alias table below was taken from wyrdcraeft's
 # ``wyrdcraeft/services/dictionary/browse_tui.py`` (``_OE_KEY_ALIASES``) at
 # wyrdcraeft commit 153ea58cfa52de9288ab1245408d489b164628b3. Textual reports
 # the Alt chords and the bare combining characters under these key names
 # with ``event.character`` unset (the combining names are what a macOS
-# dead-key sends), so they must be recognised by name.
+# dead-key sends), so they must be recognised by name. Wyrdcraeft's block of
+# per-character names built by ``_key_name`` is intentionally omitted: the
+# field takes those characters as printable input.
 
 #: Key names mapped to the Old English text (or combining mark) they insert.
 OE_KEY_ALIASES: dict[str, str] = {
@@ -64,7 +67,11 @@ class SnippetField(TextArea):
     The field never holds a line break or a tab: Enter is swallowed, pasted
     breaks and tabs become one space, and Tab moves focus. Typed or inserted
     combining marks compose onto the preceding letter. The field adds no key
-    bindings of its own; the owning app binds every action key.
+    bindings of its own; the owning app binds every action key. Keyboard
+    input, paste (including Ctrl+V), ``insert_text``, ``load_text`` and the
+    ``text`` property are normalised; the lower-level ``insert``, ``replace``
+    and ``edit`` calls are the direct document API and are deliberately not
+    filtered.
 
     Args:
         text: The initial content, normalised on the way in.
@@ -119,7 +126,7 @@ class SnippetField(TextArea):
         """
         selection = self.selection
         if not selection.is_empty:
-            self.replace(unicodedata.normalize("NFC", text), *selection)
+            self._put_over(text, *sorted((selection.start, selection.end)))
             return
         row, col = self.cursor_location
         if unicodedata.combining(text[0]) and col > 0:
@@ -128,6 +135,58 @@ class SnippetField(TextArea):
             self.replace(composed, (row, col - 1), (row, col))
         else:
             self.insert(unicodedata.normalize("NFC", text))
+
+    def _put_over(self, text: str, start: Location, end: Location) -> None:
+        """
+        Replace the range ``start`` to ``end`` with ``text`` and leave a cursor.
+
+        A leading combining mark composes onto the letter before ``start``.
+
+        Args:
+            text: Already single-line text to put in place of the range.
+            start: The (row, column) where the range starts.
+            end: The (row, column) where the range ends.
+
+        Side Effects:
+            Edits the document and puts the cursor after the inserted text.
+
+        """
+        row, col = start
+        if unicodedata.combining(text[0]) and col > 0:
+            text = self.document.get_line(row)[col - 1] + text
+            start = (row, col - 1)
+        self.replace(
+            unicodedata.normalize("NFC", text),
+            start,
+            end,
+            maintain_selection_offset=False,
+        )
+
+    def load_text(self, text: str) -> None:
+        """
+        Load ``text`` as the whole content, flattened to one line in NFC.
+
+        The ``text`` property setter delegates here.
+
+        Args:
+            text: The text to load.
+
+        Side Effects:
+            Replaces the document and clears the edit history.
+
+        """
+        super().load_text(_flatten(text))
+
+    def action_paste(self) -> None:
+        """
+        Paste the clipboard as one flat NFC line.
+
+        Side Effects:
+            Edits the document unless the field is read-only.
+
+        """
+        if not self.read_only:
+            self.insert_text(self.app.clipboard)
 
     @staticmethod
     def _consume(event: events.Event) -> None:
