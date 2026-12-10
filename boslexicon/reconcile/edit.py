@@ -29,6 +29,10 @@ import re
 from dataclasses import dataclass
 from typing import NamedTuple, Sequence
 
+#: Every character ``str.splitlines`` treats as a line break. A snippet
+#: holding one would split a saved line, so :func:`splice_line` refuses it.
+LINE_BREAK_CHARS = frozenset("\n\r\x0b\x0c\x1c\x1d\x1e\x85\u2028\u2029")
+
 #: Matches one HTML-like tag, open or close, for stripping.
 _TAG_RE = re.compile(r"<[^>]*>")
 
@@ -301,7 +305,7 @@ def splice_line(  # noqa: PLR0913, PLR0917
         itself.
 
     """
-    if "\n" in snippet or "\r" in snippet:
+    if LINE_BREAK_CHARS.intersection(snippet):
         return _fail(text, "newline")
     if flag in snippet:
         return _fail(text, "flag")

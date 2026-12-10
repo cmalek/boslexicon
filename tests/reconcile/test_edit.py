@@ -379,6 +379,37 @@ class TestSpliceLine:
         assert edit.reason == "flag"
         assert edit.text == text
 
+    @pytest.mark.parametrize(
+        "char",
+        [
+            "\n",
+            "\r",
+            "\x0b",
+            "\x0c",
+            "\x1c",
+            "\x1d",
+            "\x1e",
+            "\x85",
+            "\u2028",
+            "\u2029",
+        ],
+    )
+    def test_splice_refuses_every_line_break_character(self, char):
+        text = "head\nold UNCERTAIN line\ntail\n"
+
+        edit = splice_line(text, "old UNCERTAIN line", 0, 3, f"a{char}b", FLAG)
+
+        assert edit.ok is False
+        assert edit.reason == "newline"
+        assert edit.text == text
+
+    def test_splice_allows_a_tab(self):
+        text = "head\nold UNCERTAIN line\ntail\n"
+
+        edit = splice_line(text, "old UNCERTAIN line", 0, 3, "a\tb", FLAG)
+
+        assert edit.ok is True
+
     @pytest.mark.parametrize("snippet", ["a\nb", "a\rb"])
     def test_splice_refuses_newline(self, snippet):
         text = "head\nold UNCERTAIN line\ntail\n"

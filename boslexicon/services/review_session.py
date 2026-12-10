@@ -304,6 +304,9 @@ class ReviewSession:
         #: The raw line last saved, which the next step prefers; set by the
         #: save path.
         self._cursor_line: str | None = None
+        #: How many steps of the cursor line were saved in a row; set by the
+        #: save path and zeroed when the cursor line stops being shown.
+        self._line_saved = 0
         #: How many rows have been saved this session; set by the save path.
         self._completed = 0
 
@@ -354,13 +357,16 @@ class ReviewSession:
         if not live:
             return None
         line = self._choose_line(live)
+        saved = self._line_saved if line == self._cursor_line else 0
         line_rows = [row for row in rows if row.raw_line == line]
         windows = self._planner.plan(line, [row.offset for row in line_rows], self.flag)
         index = self._first_live_window(windows, line_rows)
         window = (
             self._whole_window(line, line_rows) if self._whole_line else windows[index]
         )
-        return self._step(line, line_rows, window, (index, len(windows)))
+        return self._step(
+            line, line_rows, window, (index + saved, len(windows) + saved)
+        )
 
     def skip(self) -> None:
         """Hide the current step's rows for this session and move on."""
@@ -398,6 +404,12 @@ class ReviewSession:
         inside the saved window: ``record_splice`` drops every row of the
         flag in the window, whether or not it was skipped.
 
+        Each save counts as one step of its line. The next step's
+        ``position`` and ``line_flags`` include the steps already saved on
+        that line, so saving flag 1 of 2 shows flag 2 of 2. The count lives
+        in this session only: a fresh session shows just the steps that
+        remain.
+
         Args:
             snippet: The text that replaces the current window. It must
                 hold no line break and must not contain the flag.
@@ -405,6 +417,13 @@ class ReviewSession:
         Side Effects:
             On success, rewrites the data file, and may rewrite
             ``ledger.json`` and ``run.json``.
+
+        Raises:
+            OSError: The data file could not be read or written. A failed
+                write leaves the data file, the ledger and the session
+                unchanged. A failure in the ledger update after the data
+                file was written leaves the file written and the ledger
+                stale.
 
         Returns:
             A :class:`SaveResult`. With no current step, the reason is
@@ -426,6 +445,8 @@ class ReviewSession:
             self.state_dir, self.flag, old_line, new_line, start, end, snippet
         )
         self._completed += dropped
+        carried = self._line_saved if old_line == self._cursor_line else 0
+        self._line_saved = carried + 1
         self._cursor_line = new_line
         self.reset()
         return SaveResult(ok=True, reason=None, dropped=dropped)
@@ -489,6 +510,7 @@ class ReviewSession:
             row.raw_line == self._cursor_line for row in live
         ):
             return self._cursor_line
+        self._line_saved = 0
         return live[0].raw_line
 
     def _first_live_window(

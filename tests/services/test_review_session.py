@@ -361,6 +361,7 @@ def test_save_surfaces_the_next_flag_on_the_same_line_immediately(
     nxt = session.current
     assert nxt is not None
     assert nxt.failures[0].raw_line == new_line
+    assert (nxt.position, nxt.line_flags) == (2, 2)
     assert new_line[nxt.failures[0].offset :].startswith(FLAG)
     # The saved line's remaining flag comes before the other line's row.
     assert nxt.line_number == 1
@@ -480,3 +481,49 @@ def test_saving_a_merged_step_clears_a_previously_skipped_row_it_covers(
     assert (result.ok, result.dropped) == (True, 2)
     assert failures_for(tmp_path, FLAG) == ()
     assert session.completed == 2
+
+
+def test_saved_count_resets_when_the_line_changes(tmp_path: Path) -> None:
+    raw = _line("alpha", [300, 1200], length=2000)
+    other = _line("beta", [700])
+    session = _session(
+        tmp_path, [raw, other], [_row(raw, 300), _row(raw, 1200), _row(other, 700)]
+    )
+    step = session.current
+    assert step is not None
+    assert session.save(_fix(step.snippet)).ok
+    nxt = session.current
+    assert nxt is not None
+    assert (nxt.position, nxt.line_flags) == (2, 2)
+    assert session.save(_fix(nxt.snippet)).ok
+    last = session.current
+    assert last is not None
+    assert last.failures[0].raw_line == other
+    assert (last.position, last.line_flags) == (1, 1)
+
+
+def test_each_save_counts_as_one_step(tmp_path: Path) -> None:
+    raw = _line("alpha", [300, 1200, 1700], length=2500)
+    session = _session(
+        tmp_path, [raw], [_row(raw, 300), _row(raw, 1200), _row(raw, 1700)]
+    )
+    first = session.current
+    assert first is not None
+    assert (first.position, first.line_flags) == (1, 3)
+    assert session.save(_fix(first.snippet)).ok
+    nxt = session.current
+    assert nxt is not None
+    assert (nxt.position, nxt.line_flags) == (2, 3)
+
+
+def test_pasted_tab_saves_but_other_breaks_are_refused(tmp_path: Path) -> None:
+    raw = _line("alpha", [700])
+    session = _session(tmp_path, [raw], [_row(raw, 700)])
+    step = session.current
+    assert step is not None
+    before = _snapshot(tmp_path, session)
+    for bad in ("\r", "\u2028"):
+        result = session.save(_fix(step.snippet) + bad)
+        assert (result.ok, result.reason) == (False, "newline")
+        assert _snapshot(tmp_path, session) == before
+    assert session.save(_fix(step.snippet) + "\t").ok
