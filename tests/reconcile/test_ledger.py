@@ -11,6 +11,7 @@ into the repository.
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 
 import pytest
 
@@ -20,6 +21,11 @@ from boslexicon.reconcile.ledger import (
     Instance,
     OpenRun,
     Run,
+    _load_ledger,
+    _load_run,
+    _maybe_finish,
+    _save_ledger,
+    _save_run,
     append_failure,
     counts,
     open_run,
@@ -603,3 +609,110 @@ class TestDataclasses:
         assert run.flag == FLAG
         assert run.status == "running"
         assert run.start == (INSTANCE_A,)
+
+
+OLD_LINE = "the old UNCERTAIN line"
+NEW_LINE = "the new, edited UNCERTAIN line"
+OLD_OFFSET = 90
+NEW_OFFSET = 87
+
+
+def _rekeyed_row() -> Failure:
+    """A row whose line was edited: new key, original start instance."""
+    return Failure(
+        raw_line=NEW_LINE,
+        offset=NEW_OFFSET,
+        flag=FLAG,
+        reason="anchor",
+        query_words=(),
+        field=None,
+        passage=None,
+        entry_ids=("000465",),
+        origin_raw_line=OLD_LINE,
+        origin_offset=OLD_OFFSET,
+    )
+
+
+def _running_run_over_old_instance() -> Run:
+    return Run(
+        flag=FLAG,
+        status="running",
+        start=(Instance(OLD_LINE, OLD_OFFSET),),
+        successes=(),
+        repairs=(),
+    )
+
+
+class TestOriginAccounting:
+    """A row's origin is the start instance it accounts for."""
+
+    def test_old_rows_load_with_defaults(self, tmp_path):
+        old_row = {
+            "raw_line": LINE_A,
+            "offset": OFFSET_A,
+            "flag": FLAG,
+            "reason": "anchor",
+            "query_words": [],
+            "field": None,
+            "passage": None,
+        }
+        (tmp_path / "ledger.json").write_text(json.dumps([old_row]))
+
+        (row,) = _load_ledger(tmp_path)
+
+        assert row.entry_ids == ()
+        assert row.origin == row.instance == INSTANCE_A
+
+    def test_round_trip_keeps_new_fields(self, tmp_path):
+        row = _rekeyed_row()
+        assert row.origin != row.instance
+
+        _save_ledger(tmp_path, [row])
+
+        assert _load_ledger(tmp_path) == [row]
+
+    def test_rekeyed_row_still_accounts_for_its_start_instance(
+        self, tmp_path
+    ):
+        run = _running_run_over_old_instance()
+        _save_run(tmp_path, run)
+        _save_ledger(tmp_path, [_rekeyed_row()])
+
+        finished = _maybe_finish(run, [_rekeyed_row()])
+
+        assert finished.status == "finished"
+        assert counts(tmp_path, FLAG) == Counts(
+            started=1, successful=0, failed=1, repairs=0, attempted=1
+        )
+
+    def test_resume_keeps_a_rekeyed_row_and_does_not_repair_its_start_instance(
+        self, tmp_path
+    ):
+        _save_run(tmp_path, _running_run_over_old_instance())
+        _save_ledger(tmp_path, [_rekeyed_row()])
+
+        # OLD_LINE is gone from the file; NEW_LINE holds the flag.
+        result = open_run(tmp_path, FLAG, [Instance(NEW_LINE, NEW_OFFSET)])
+
+        assert result == OpenRun(must_exit=False, to_fetch=())
+        run = _load_run(tmp_path)
+        assert run is not None
+        assert run.repairs == ()
+        assert _load_ledger(tmp_path) == [_rekeyed_row()]
+
+    def test_new_run_resets_origins(self, tmp_path):
+        finished = replace(_running_run_over_old_instance(), status="finished")
+        _save_run(tmp_path, finished)
+        _save_ledger(tmp_path, [_rekeyed_row()])
+
+        result = open_run(tmp_path, FLAG, [Instance(NEW_LINE, NEW_OFFSET)])
+
+        assert result == OpenRun(must_exit=False, to_fetch=())
+        (row,) = _load_ledger(tmp_path)
+        assert row.origin == row.instance == Instance(NEW_LINE, NEW_OFFSET)
+        assert row.origin_raw_line is None
+        assert row.origin_offset is None
+        run = _load_run(tmp_path)
+        assert run is not None
+        assert run.start == (Instance(NEW_LINE, NEW_OFFSET),)
+        assert run.status == "finished"

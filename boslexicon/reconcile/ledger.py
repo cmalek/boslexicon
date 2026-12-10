@@ -56,6 +56,13 @@ class Failure:
         field: ``examples`` or ``fulltext``, or ``None`` when no request
             was made.
         passage: The site text compared against the file, or ``None``.
+        entry_ids: The ids of the entries whose text holds this instance,
+            or ``()`` when none are known.
+        origin_raw_line: The raw line of the run-snapshot instance this
+            row accounts for, when an edit has since changed `raw_line`.
+            ``None`` while the row still sits on its snapshot instance.
+        origin_offset: The offset of that snapshot instance, or ``None``
+            under the same condition as `origin_raw_line`.
 
     """
 
@@ -66,11 +73,29 @@ class Failure:
     query_words: tuple[str, ...]
     field: str | None
     passage: str | None
+    #: The ids of the entries whose text holds this instance.
+    entry_ids: tuple[str, ...] = ()
+    #: The raw line of the snapshot instance this row accounts for.
+    origin_raw_line: str | None = None
+    #: The offset of the snapshot instance this row accounts for.
+    origin_offset: int | None = None
 
     @property
     def instance(self) -> Instance:
         """The `(raw_line, offset)` pair this failure is about."""
         return Instance(self.raw_line, self.offset)
+
+    @property
+    def origin(self) -> Instance:
+        """
+        The run-snapshot instance this row accounts for.
+
+        This is the origin pair when both origin fields are set, and
+        `instance` otherwise.
+        """
+        if self.origin_raw_line is not None and self.origin_offset is not None:
+            return Instance(self.origin_raw_line, self.origin_offset)
+        return self.instance
 
 
 @dataclass(frozen=True)
@@ -187,6 +212,9 @@ def _failure_to_dict(failure: Failure) -> dict[str, Any]:
         "query_words": list(failure.query_words),
         "field": failure.field,
         "passage": failure.passage,
+        "entry_ids": list(failure.entry_ids),
+        "origin_raw_line": failure.origin_raw_line,
+        "origin_offset": failure.origin_offset,
     }
 
 
@@ -199,6 +227,9 @@ def _failure_from_dict(data: dict[str, Any]) -> Failure:
         query_words=tuple(data.get("query_words") or []),
         field=data.get("field"),
         passage=data.get("passage"),
+        entry_ids=tuple(data.get("entry_ids") or []),
+        origin_raw_line=data.get("origin_raw_line"),
+        origin_offset=data.get("origin_offset"),
     )
 
 
@@ -262,7 +293,7 @@ def _save_run(directory: Path, run: Run) -> None:
 
 
 def _accounted_for(run: Run, ledger: Sequence[Failure]) -> set[Instance]:
-    remaining_failures = {f.instance for f in ledger if f.flag == run.flag}
+    remaining_failures = {f.origin for f in ledger if f.flag == run.flag}
     return set(run.successes) | set(run.repairs) | remaining_failures
 
 
@@ -293,9 +324,9 @@ def _resume(directory: Path, run: Run, instances: Sequence[Instance]) -> OpenRun
             continue
         # This flag's row's raw line is gone: drop it, and record a
         # repair when that instance was part of the running snapshot.
-        instance = row.instance
-        if instance in start_set and instance not in repairs:
-            repairs.append(instance)
+        origin = row.origin
+        if origin in start_set and origin not in repairs:
+            repairs.append(origin)
 
     # A start instance that is neither a recorded success nor a
     # recorded repair, and whose raw line is also gone, gets the same
@@ -305,13 +336,17 @@ def _resume(directory: Path, run: Run, instances: Sequence[Instance]) -> OpenRun
     # ledger row either, so the loop above would otherwise never see
     # it, and it would stay in `to_fetch` forever, keeping this run
     # `running` and blocking every other flag.
+    # A start instance that a surviving row has as its origin is not
+    # missing: an edit re-keyed that row, and the row still accounts for it.
     successes_set = set(run.successes)
     repairs_set = set(repairs)
+    surviving_origins = {r.origin for r in kept_ledger if r.flag == run.flag}
     for instance in run.start:
         if (
             instance.raw_line not in present_raw_lines
             and instance not in successes_set
             and instance not in repairs_set
+            and instance not in surviving_origins
         ):
             repairs.append(instance)
             repairs_set.add(instance)
@@ -328,7 +363,7 @@ def _resume(directory: Path, run: Run, instances: Sequence[Instance]) -> OpenRun
     excluded = (
         set(updated.successes)
         | set(updated.repairs)
-        | {row.instance for row in kept_ledger if row.flag == updated.flag}
+        | {row.origin for row in kept_ledger if row.flag == updated.flag}
     )
     to_fetch = tuple(i for i in updated.start if i not in excluded)
     return OpenRun(must_exit=False, to_fetch=to_fetch)
@@ -353,7 +388,11 @@ def _start_new(
             kept_ledger.append(row)
             continue
         if row.raw_line in present_raw_lines:
-            kept_ledger.append(row)
+            # The snapshot below is taken from the file as it is, so this
+            # row's origin is its own instance.
+            kept_ledger.append(
+                replace(row, origin_raw_line=None, origin_offset=None)
+            )
             surviving.add(row.instance)
         # Else: this flag's row's raw line is gone. The old run was not
         # a running snapshot for this flag, so this is a plain drop, not
@@ -585,9 +624,9 @@ def counts(directory: Path, flag: str) -> Counts:
         1
         for row in ledger
         if row.flag == flag
-        and row.instance in start_set
-        and row.instance not in successes_set
-        and row.instance not in repairs_set
+        and row.origin in start_set
+        and row.origin not in successes_set
+        and row.origin not in repairs_set
     )
     successful = len(run.successes)
     repairs = len(run.repairs)
