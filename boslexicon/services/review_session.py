@@ -439,13 +439,17 @@ class ReviewSession:
     @property
     def skipped(self) -> int:
         """
-        Count the rows skipped this session.
+        Count the rows skipped this session that are still in the ledger.
+
+        A save whose window covers a skipped row clears that row too, and
+        ``completed`` counts it, so it no longer counts as skipped.
 
         Returns:
-            The number of skipped rows.
+            The number of skipped origins that a ledger row still has.
 
         """
-        return sum(len(step) for step in self._skips)
+        origins = {row.origin for row in self._ledger.rows()}
+        return len(self._skipped_origins() & origins)
 
     @property
     def current(self) -> ReviewStep | None:

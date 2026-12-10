@@ -234,7 +234,29 @@ def test_load_text_and_the_text_setter_flatten_and_normalise() -> None:
         field.load_text("p\tq\n")
         return first, field.text
 
-    assert _run(scenario) == ("bāx y", "p q ")
+    # A prefill replaces each line break and tab with one space; it does not
+    # collapse runs, so "\r\n" gives two spaces.
+    assert _run(scenario) == ("bāx  y", "p q ")
+
+
+def test_prefill_keeps_runs_of_spaces_but_paste_collapses_them() -> None:
+    async def scenario(pilot: Pilot[None], field: SnippetField) -> tuple[str, ...]:
+        field.load_text("a  b   c")
+        loaded = field.text
+        built = SnippetField("x  y").text
+        field.move_cursor((0, len(field.text)))
+        field.post_message(events.Paste(" p  q"))
+        await pilot.pause()
+        pasted = field.text
+        field.load_text("")
+        field.insert_text("m   n")
+        return loaded, built, pasted, field.text
+
+    loaded, built, pasted, inserted = _run(scenario)
+    assert loaded == "a  b   c"
+    assert built == "x  y"
+    assert pasted == "a  b   c p q"
+    assert inserted == "m n"
 
 
 def test_control_key_after_alt_a_does_not_compose() -> None:

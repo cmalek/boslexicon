@@ -122,7 +122,8 @@ The screen, top to bottom:
 - A header with the record key (the raw text before the first ``@``), the
   line number (``?`` when the line is missing or occurs more than once),
   the flag, the reason, and the saved, skipped, and remaining counts. A
-  line with several flags adds ``flag N of M on this line``.
+  line with several flags adds ``flag N of M on this line``. The header
+  always ends with ``Ctrl+Q quits``.
 - A strip with the reason in words, the search words and field the failed
   run used, and the site passage it compared, when the row stores one.
 - Two panes side by side. The left pane is the bosworthtoller.com entry
@@ -151,7 +152,8 @@ the snippet and the whole line, for the rare fix that reaches outside any
 window. A change of window refills the field and discards an unsaved edit.
 
 The field is one line. Enter inserts nothing, pasted line breaks and tabs
-become single spaces, and text is stored in NFC.
+become single spaces, and text is stored in NFC. The prefilled snippet
+keeps its runs of spaces, so a save changes only the text you edit.
 
 Keys
 ~~~~
@@ -268,7 +270,8 @@ finished run does not gain a repair. After a save, the next flag on the same
 line is shown at once.
 
 ``Ctrl+N`` leaves the ledger row, increments skipped, and remaining
-excludes rows skipped in this session. A new session starts skipped and
+excludes rows skipped in this session. A skipped row that a later, wider
+save clears counts as saved, not skipped. A new session starts skipped and
 saved at 0, so a skipped row is remaining again. Quit writes nothing.
 
 When the ledger for that flag is empty, or every row has been dealt with,

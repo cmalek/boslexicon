@@ -277,6 +277,20 @@ def test_ctrl_s_saves_and_advances(tmp_path) -> None:
     assert len(failures_for(tmp_path, FLAG)) == 1
 
 
+def test_a_save_keeps_double_spaces_the_user_did_not_touch(tmp_path) -> None:
+    raw = _line("alpha", [700])
+    raw = raw[:650] + "a  b" + raw[654:]
+    session = _session(tmp_path, [raw], [_row(raw, 700)])
+
+    async def scenario(pilot, _app):
+        await pilot.press("f", "i", "x", "ctrl+s")
+        await pilot.pause()
+
+    _run(session, scenario)
+    (saved,) = session.data_file.read_text(encoding="utf-8").splitlines()
+    assert saved == raw.replace(FLAG, "fix", 1)
+
+
 def test_refusal_is_shown_in_words_and_text_is_kept(tmp_path) -> None:
     session = _two_lines(tmp_path)
     before = session.data_file.read_text(encoding="utf-8")
@@ -377,6 +391,24 @@ def test_a_save_for_a_step_no_longer_current_is_refused(tmp_path) -> None:
 
 
 # Queue keys ----------------------------------------------------------------
+
+
+def test_header_always_says_ctrl_q_quits(tmp_path) -> None:
+    session = _two_lines(tmp_path)
+
+    async def scenario(pilot, app):
+        seen = [_plain(app, "#header")]
+        await pilot.press("f", "i", "x", "ctrl+s")
+        await pilot.pause()
+        seen.append(_plain(app, "#header"))
+        await pilot.press("ctrl+n")
+        await pilot.pause()
+        seen.append(_plain(app, "#header"))
+        return seen, _status(app)
+
+    headers, status = _run(session, scenario)
+    assert status != "Ctrl+Q quits"
+    assert all("Ctrl+Q quits" in header for header in headers)
 
 
 def test_ctrl_n_skips_and_ctrl_p_goes_back(tmp_path) -> None:

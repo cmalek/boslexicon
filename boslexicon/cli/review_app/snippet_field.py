@@ -41,16 +41,20 @@ _DEAD_KEYS = frozenset({"alt+a", "alt+w"})
 #: Characters that would start a new line if they reached the document.
 _LINE_BREAKS = frozenset("\n\r\x0b\x0c\x85" + chr(0x2028) + chr(0x2029))
 
+#: Each line break above, and the tab, mapped to one space for a prefill.
+_PREFILL_SPACES = str.maketrans(dict.fromkeys([*_LINE_BREAKS, "\t"], " "))
+
 #: A run of whitespace, which includes tabs and every line break above.
 _WHITESPACE_RUN = re.compile(r"\s+")
 
 
 def _flatten(text: str) -> str:
     """
-    Make ``text`` single-line NFC.
+    Make ``text`` single-line NFC, collapsing whitespace, for typed input.
 
     Args:
-        text: Text that may contain tabs, line breaks or decomposed letters.
+        text: Pasted or inserted text that may contain tabs, line breaks or
+            decomposed letters.
 
     Returns:
         ``text`` with every run of whitespace, line breaks and tabs
@@ -60,18 +64,37 @@ def _flatten(text: str) -> str:
     return unicodedata.normalize("NFC", _WHITESPACE_RUN.sub(" ", text))
 
 
+def _one_line(text: str) -> str:
+    """
+    Make ``text`` single-line NFC without touching its spaces, for a prefill.
+
+    Args:
+        text: Text loaded as the field's whole content, such as a snippet of
+            a raw line.
+
+    Returns:
+        ``text`` with each line break and tab replaced by one space, in NFC.
+        Runs of ordinary spaces are kept.
+
+    """
+    return unicodedata.normalize("NFC", text.translate(_PREFILL_SPACES))
+
+
 class SnippetField(TextArea):
     """
     A one-line, soft-wrapped, NFC text field that accepts Old English input.
 
-    The field never holds a line break or a tab: Enter is swallowed, pasted
-    breaks and tabs become one space, and Tab moves focus. Typed or inserted
-    combining marks compose onto the preceding letter. The field adds no key
-    bindings of its own; the owning app binds every action key. Keyboard
-    input, paste (including Ctrl+V), ``insert_text``, ``load_text`` and the
-    ``text`` property are normalised; the lower-level ``insert``, ``replace``
-    and ``edit`` calls are the direct document API and are deliberately not
-    filtered.
+    The field never holds a line break or a tab: Enter is swallowed, Tab
+    moves focus, and pasted or inserted text has each run of whitespace
+    collapsed to one space. A prefill (the constructor, ``load_text`` and the
+    ``text`` setter) replaces each line break and tab with one space but
+    keeps runs of ordinary spaces, so saving a snippet does not change text
+    the user did not touch. Every path puts the text in NFC, the prefill
+    included: that normalisation is intentional, because the data file is
+    NFC. Typed or inserted combining marks compose onto the preceding
+    letter. The field adds no key bindings of its own; the owning app binds
+    every action key. The lower-level ``insert``, ``replace`` and ``edit``
+    calls are the direct document API and are deliberately not filtered.
 
     Args:
         text: The initial content, normalised on the way in.
@@ -80,14 +103,14 @@ class SnippetField(TextArea):
 
     def __init__(self, text: str = "") -> None:
         """
-        Build an empty-cursor field holding ``text`` flattened to one line.
+        Build an empty-cursor field holding ``text`` on one line.
 
         Args:
             text: The initial content, normalised on the way in.
 
         """
         super().__init__(
-            _flatten(text),
+            _one_line(text),
             soft_wrap=True,
             tab_behavior="focus",
             show_line_numbers=False,
@@ -164,8 +187,9 @@ class SnippetField(TextArea):
 
     def load_text(self, text: str) -> None:
         """
-        Load ``text`` as the whole content, flattened to one line in NFC.
+        Load ``text`` as the whole content, on one line in NFC.
 
+        Each line break and tab becomes one space; runs of spaces are kept.
         The ``text`` property setter delegates here.
 
         Args:
@@ -175,7 +199,7 @@ class SnippetField(TextArea):
             Replaces the document and clears the edit history.
 
         """
-        super().load_text(_flatten(text))
+        super().load_text(_one_line(text))
 
     def action_paste(self) -> None:
         """

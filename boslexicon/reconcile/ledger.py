@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, NamedTuple
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping, Sequence
+    from collections.abc import Callable, Mapping, Sequence
 
 #: Filename for the ledger of every failure, for every flag.
 LEDGER_FILENAME = "ledger.json"
@@ -547,6 +547,39 @@ def _record_repairs(
         _save_run(directory, updated)
 
 
+def _partition_rows(
+    ledger: list[Failure],
+    old_line: str,
+    splice: Callable[[Failure], Failure | None],
+) -> tuple[list[Failure], list[Failure]]:
+    """
+    Split the ledger into the rows a splice keeps and the rows it drops.
+
+    Args:
+        ledger: Every ledger row, in order.
+        old_line: The raw line the splice changed.
+        splice: Moves one row of `old_line` onto the new line, or returns
+            ``None`` when the splice clears it.
+
+    Returns:
+        The kept rows, in ledger order, with the rows of `old_line` moved;
+        and the dropped rows of `old_line`.
+
+    """
+    kept: list[Failure] = []
+    dropped: list[Failure] = []
+    for row in ledger:
+        if row.raw_line != old_line:
+            kept.append(row)
+            continue
+        moved = splice(row)
+        if moved is None:
+            dropped.append(row)
+        else:
+            kept.append(moved)
+    return kept, dropped
+
+
 def record_splice(  # noqa: PLR0913, PLR0917
     directory: Path,
     flag: str,
@@ -592,19 +625,11 @@ def record_splice(  # noqa: PLR0913, PLR0917
     """
     directory = Path(directory)
     ledger = _load_ledger(directory)
-
-    kept: list[Failure] = []
-    dropped: list[Failure] = []
-    for row in ledger:
-        if row.raw_line != old_line:
-            kept.append(row)
-            continue
-        moved = _splice_row(row, new_line, (start, end), snippet, flag)
-        if moved is None:
-            dropped.append(row)
-        else:
-            kept.append(moved)
-
+    kept, dropped = _partition_rows(
+        ledger,
+        old_line,
+        lambda row: _splice_row(row, new_line, (start, end), snippet, flag),
+    )
     if kept == ledger:
         return 0
 

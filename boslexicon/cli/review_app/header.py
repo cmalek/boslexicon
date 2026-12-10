@@ -33,6 +33,9 @@ BUSY_STYLE = "bold yellow"
 #: Characters of the stored site passage shown in the reason strip.
 PASSAGE_CHARS = 300
 
+#: The quit hint that ends every header, so it survives any status message.
+QUIT_HINT = "Ctrl+Q quits"
+
 #: The separator between header fields.
 _SEP = "  ·  "
 
@@ -94,8 +97,9 @@ def render_header(
         busy: A status to append, such as ``looking up…``, or ``None``.
 
     Returns:
-        The headword key, line number, flag, reason, the counts and, on a
-        line with several steps, ``flag N of M on this line``.
+        The headword key, line number, flag, reason, the counts, on a
+        line with several steps ``flag N of M on this line``, then
+        :data:`QUIT_HINT`.
 
     """
     text = Text(no_wrap=False)
@@ -116,6 +120,8 @@ def render_header(
     if busy:
         text.append(_SEP)
         text.append(busy, style=BUSY_STYLE)
+    text.append(_SEP)
+    text.append(QUIT_HINT, style=LABEL_STYLE)
     return text
 
 

@@ -791,3 +791,27 @@ def test_a_ledger_failure_of_any_kind_after_the_file_write_is_signalled(
     assert isinstance(caught.value.__cause__, ValueError)
     assert session.data_file.read_text(encoding="utf-8").splitlines()[0] != raw
     assert session.completed == 0
+
+
+def test_skipped_counts_only_skips_still_in_the_ledger(tmp_path: Path) -> None:
+    raw = _line("alpha", [400, 800])
+    other = _line("beta", [700])
+    rows = [_row(raw, 400), _row(raw, 800), _row(other, 700)]
+    session = _session(tmp_path, [raw, other], rows)
+    session.skip()
+    assert session.skipped == 1
+    step = session.current
+    assert step is not None
+    assert step.window.offsets == (800,)
+    while step.window.start > 400:
+        session.widen()
+        step = session.current
+        assert step is not None
+    # The widened window covers the skipped flag, so the save clears it too.
+    result = session.save(step.snippet.replace(FLAG, "fixed"))
+    assert result.ok
+    assert result.dropped == 2
+    assert session.completed == 2
+    assert session.skipped == 0
+    assert session.remaining == 1
+    assert session.completed + session.skipped + session.remaining == len(rows)
