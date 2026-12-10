@@ -410,15 +410,58 @@ def test_refusal_keeps_everything(tmp_path: Path) -> None:
     assert session.current == step
     assert _snapshot(tmp_path, session) == before
 
+
+def test_save_after_the_line_left_the_file_has_no_step(tmp_path: Path) -> None:
+    """
+    A line replaced on disk is no longer offered, so ``save`` has no step.
+
+    The ``file`` reason here comes from ``save``'s no-current-step early
+    return, not from ``splice_line``; see
+    ``test_splice_time_file_refusal_leaves_everything_untouched`` for that.
+    """
+    raw = _line("alpha", [700])
+    session = _session(tmp_path, [raw], [_row(raw, 700)])
+    step = session.current
+    assert step is not None
     session.data_file.write_text("something else\n", encoding="utf-8")
     before = _snapshot(tmp_path, session)
     result = session.save(_fix(step.snippet))
     assert (result.ok, result.reason, result.dropped) == (False, "file", 0)
     assert _snapshot(tmp_path, session) == before
     assert session.completed == 0
-    # The line is gone from the file, so its row is no longer offered.
     assert session.current is None
     assert session.remaining == 0
+
+
+def test_splice_time_file_refusal_leaves_everything_untouched(
+    tmp_path: Path,
+) -> None:
+    """
+    ``splice_line`` refuses with ``file`` when the file changed under the cache.
+
+    The data file is rewritten with a different line of the same size and
+    its modification time is put back, so the session's stat-keyed cache
+    still offers the step. ``save`` reads the file, ``splice_line`` finds
+    the line gone and refuses.
+    """
+    raw = _line("alpha", [700])
+    session = _session(tmp_path, [raw], [_row(raw, 700)])
+    step = session.current
+    assert step is not None
+    stat = session.data_file.stat()
+    changed = raw.replace("alpha", "ALPHA", 1)
+    assert len(changed) == len(raw)
+    session.data_file.write_text(changed + "\n", encoding="utf-8")
+    os.utime(session.data_file, ns=(stat.st_atime_ns, stat.st_mtime_ns))
+    assert session.data_file.stat().st_size == stat.st_size
+    before = _snapshot(tmp_path, session)
+
+    assert session.current == step  # The cache still offers the stale step.
+    result = session.save(_fix(step.snippet))
+    assert (result.ok, result.reason, result.dropped) == (False, "file", 0)
+    assert _snapshot(tmp_path, session) == before
+    assert session.completed == 0
+    assert session.current == step
 
 
 def test_pasted_line_break_is_refused_not_written(tmp_path: Path) -> None:
@@ -528,13 +571,21 @@ def test_pasted_tab_saves_but_other_breaks_are_refused(tmp_path: Path) -> None:
 
 
 def _crash_after_file_write(
-    monkeypatch: pytest.MonkeyPatch, session: ReviewSession
+    monkeypatch: pytest.MonkeyPatch, session: ReviewSession, crashing: str
 ) -> str:
     """
-    Save the current step, with the ledger write failing after the file's.
+    Save the current step, with one ledger-module write failing after the file's.
 
-    ``record_splice`` saves ``run.json`` first and ``ledger.json`` second,
-    so the run file is updated and the ledger is left as it was.
+    ``record_splice`` saves ``run.json`` (``_save_run``) first and
+    ``ledger.json`` (``_save_ledger``) second, so the crash window has two
+    halves: crashing ``_save_ledger`` leaves the run updated and the ledger
+    stale; crashing ``_save_run`` leaves both stale.
+
+    Args:
+        monkeypatch: The fixture used to make the write raise.
+        session: The session whose current step is saved.
+        crashing: The ledger function that raises, ``_save_run`` or
+            ``_save_ledger``.
 
     Returns:
         The new line the data file now holds.
@@ -547,15 +598,24 @@ def _crash_after_file_write(
         msg = "disk went away"
         raise OSError(msg)
 
-    monkeypatch.setattr(ledger, "_save_ledger", boom)
-    with pytest.raises(OSError, match="disk went away"):
-        session.save(_fix(step.snippet))
-    monkeypatch.undo()
+    with monkeypatch.context() as patch:
+        patch.setattr(ledger, crashing, boom)
+        with pytest.raises(OSError, match="disk went away"):
+            session.save(_fix(step.snippet))
     return session.data_file.read_text(encoding="utf-8").splitlines()[0]
 
 
+@pytest.mark.parametrize(
+    ("crashing", "run_saved"),
+    [
+        # Second half of the window: run.json already holds the repair.
+        ("_save_ledger", True),
+        # First half: run.json is stale too, so only the resume records it.
+        ("_save_run", False),
+    ],
+)
 def test_crash_after_file_write_before_ledger_write(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, crashing: str, run_saved: bool
 ) -> None:
     raw = _line("alpha", [700])
     other = _line("beta", [700])
@@ -568,11 +628,17 @@ def test_crash_after_file_write_before_ledger_write(
         tmp_path,
         ledger.Run(flag=FLAG, status="running", start=start, successes=(), repairs=()),
     )
-    new_line = _crash_after_file_write(monkeypatch, session)
+    new_line = _crash_after_file_write(monkeypatch, session, crashing)
     assert new_line != raw
 
     # The file moved on; the ledger did not.
     assert [row.raw_line for row in failures_for(tmp_path, FLAG)] == [raw, other]
+    # Before ``open_run``: ``record_splice`` saves the run before the ledger,
+    # so the repair is in run.json only when the ledger write was what crashed.
+    before = ledger._load_run(tmp_path)
+    assert before is not None
+    expected = (ledger.Instance(raw, 700),) if run_saved else ()
+    assert before.repairs == expected
 
     fresh = ReviewSession(session.data_file, tmp_path, FLAG)
     step = fresh.current
@@ -627,7 +693,7 @@ def test_crashed_save_on_one_of_two_flags_drops_the_other_as_a_repair(
     step = session.current
     assert step is not None
     assert [row.offset for row in step.failures] == [300]
-    new_line = _crash_after_file_write(monkeypatch, session)
+    new_line = _crash_after_file_write(monkeypatch, session, "_save_ledger")
     assert new_line.count(FLAG) == 1
 
     fresh = ReviewSession(session.data_file, tmp_path, FLAG)
