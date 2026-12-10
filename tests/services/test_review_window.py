@@ -71,6 +71,48 @@ def test_window_never_cuts_a_tag() -> None:
                 assert window.end >= offset + len(flag)
 
 
+_TAG = "<FONT color=red size=2>"
+#: Offset of the first (attribute-separating) space inside ``_TAG``.
+_TAG_SPACE = _TAG.index(" ")
+
+
+def _inside_tag(raw: str, pos: int) -> bool:
+    """Say whether ``pos`` falls between a ``<`` and its closing ``>``."""
+    return raw.rfind("<", 0, pos) > raw.rfind(">", 0, pos)
+
+
+def _tag_before_flag(half: int, flag: str) -> tuple[str, int]:
+    """Build a line whose start bound snaps onto a space inside ``_TAG``."""
+    prefix = "w " * 60
+    offset = len(prefix) + _TAG_SPACE + half + 2
+    filler = "z" * (offset - len(prefix) - len(_TAG))
+    return prefix + _TAG + filler + flag + " tail", offset
+
+
+def _tag_after_flag(half: int, flag: str) -> tuple[str, int]:
+    """Build a line whose end bound snaps onto a space inside ``_TAG``."""
+    prefix = "w " * 60
+    offset = len(prefix)
+    filler = "z" * (half - 2)
+    return prefix + flag + filler + _TAG + "x</FONT> tail", offset
+
+
+def test_window_bounds_never_land_inside_a_tag() -> None:
+    flag = "UNCERTAIN"
+    for half in (20, 40, 120):
+        for build in (_tag_before_flag, _tag_after_flag):
+            raw, offset = build(half, flag)
+            assert raw[offset : offset + len(flag)] == flag
+            for window in WindowPlanner(half).plan(raw, [offset], flag):
+                where = (build.__name__, half, window)
+                assert not _inside_tag(raw, window.start), where
+                assert not _inside_tag(raw, window.end), where
+                text = raw[window.start : window.end]
+                assert text.count("<") == text.count(">"), where
+                assert window.start <= offset
+                assert window.end >= offset + len(flag)
+
+
 def test_window_stops_at_line_start_and_end() -> None:
     flag = "UNCERTAIN"
     raw = f"{flag} short line {flag}"

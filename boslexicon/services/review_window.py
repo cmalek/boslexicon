@@ -3,8 +3,9 @@ Plan the snippet windows the review screen shows around each flag.
 
 A window is a slice of a raw line around one or more flag offsets. Its
 bounds sit on spaces (or the line ends) and never cut an inline tag such as
-``<I>`` or ``</I>``. Planning scans locally around each flag, so a very long
-line costs time proportional to its length, not to its length times its flags.
+``<I>`` or ``</I>``. Each flag's bound scan is local to that flag (worst case
+O(n) in the line length when no space or tag is nearby), and the line is never
+rescanned per character.
 """
 
 from __future__ import annotations
