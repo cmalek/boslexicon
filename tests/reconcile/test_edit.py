@@ -10,7 +10,9 @@ fixture is a small string built for the test; none of them read or write
 """
 from __future__ import annotations
 
-from boslexicon.reconcile.edit import Edit, replace_gap, replace_line
+import pytest
+
+from boslexicon.reconcile.edit import Edit, replace_gap, replace_line, splice_line
 
 FLAG = "UNCERTAIN"
 OTHER_FLAG = "ILLEGIBLE"
@@ -347,3 +349,69 @@ class TestReplaceLineRefusals:
         assert edit.ok is False
         assert edit.reason == "file"
         assert edit.text == text
+
+
+class TestSpliceLine:
+    """`splice_line` swaps one window of one whole raw line."""
+
+    def test_splice_replaces_only_the_window(self):
+        old_line = "alpha UNCERTAIN beta gamma"
+        text = f"head\n{old_line}\ntail\n"
+        start = old_line.index("UNCERTAIN")
+        end = start + len("UNCERTAIN beta")
+
+        edit = splice_line(text, old_line, start, end, "BETA", FLAG)
+
+        new_line = old_line[:start] + "BETA" + old_line[end:]
+        assert edit.ok is True
+        assert edit.reason is None
+        assert edit.old_line == old_line
+        assert edit.text == f"head\n{new_line}\ntail\n"
+        assert edit.text.count("\n") == text.count("\n")
+        assert edit.text.endswith("\n")
+
+    def test_splice_refuses_when_snippet_still_has_flag(self):
+        text = "head\nold UNCERTAIN line\ntail\n"
+
+        edit = splice_line(text, "old UNCERTAIN line", 0, 3, "UNCERTAIN", FLAG)
+
+        assert edit.ok is False
+        assert edit.reason == "flag"
+        assert edit.text == text
+
+    @pytest.mark.parametrize("snippet", ["a\nb", "a\rb"])
+    def test_splice_refuses_newline(self, snippet):
+        text = "head\nold UNCERTAIN line\ntail\n"
+
+        edit = splice_line(text, "old UNCERTAIN line", 0, 3, snippet, FLAG)
+
+        assert edit.ok is False
+        assert edit.reason == "newline"
+        assert edit.text == text
+
+    def test_splice_refuses_non_unique_line(self):
+        text = "repeated line\nmiddle\nrepeated line\n"
+
+        edit = splice_line(text, "repeated line", 0, 8, "fixed", FLAG)
+
+        assert edit.ok is False
+        assert edit.reason == "file"
+        assert edit.text == text
+
+    def test_splice_matches_whole_lines_only(self):
+        # "abc" is a substring of the only line, but is not a line.
+        text = "head\nxabcx\ntail\n"
+
+        edit = splice_line(text, "abc", 0, 1, "z", FLAG)
+
+        assert edit.ok is False
+        assert edit.reason == "file"
+        assert edit.text == text
+
+    def test_splice_allows_a_different_flag_to_remain(self):
+        text = "head\nold UNCERTAIN line\ntail\n"
+
+        edit = splice_line(text, "old UNCERTAIN line", 0, 3, "ILLEGIBLE", FLAG)
+
+        assert edit.ok is True
+        assert edit.text == "head\nILLEGIBLE UNCERTAIN line\ntail\n"

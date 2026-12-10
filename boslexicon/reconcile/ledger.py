@@ -466,6 +466,7 @@ def failures_for(directory: Path, flag: str) -> tuple[Failure, ...]:
     return tuple(row for row in _load_ledger(directory) if row.flag == flag)
 
 
+# Removed with the old whole-line review screen in Task 13.
 def record_review(directory: Path, flag: str, raw_line: str) -> int:
     """
     Drop every ledger row whose raw line is `raw_line`, whatever that
@@ -523,6 +524,135 @@ def record_review(directory: Path, flag: str, raw_line: str) -> int:
             # order matters on a crash.
             _save_run(directory, updated)
 
+    _save_ledger(directory, kept)
+    return len(dropped)
+
+
+def _splice_row(
+    row: Failure, new_line: str, window: tuple[int, int], snippet: str, flag: str
+) -> Failure | None:
+    """
+    `row` moved onto `new_line` after a splice, or ``None`` when the
+    splice removed what the row was about.
+
+    Args:
+        row: A ledger row whose raw line is the spliced old line.
+        new_line: The line after the splice.
+        window: The `(start, end)` of the replaced window in the old line.
+        snippet: The text that took the window's place.
+        flag: The flag the splice cleared.
+
+    Returns:
+        The row re-keyed to `new_line`, keeping its entry ids and, when
+        it has none yet, taking its pre-edit instance as its origin. Or
+        ``None`` when the row sat in the window and either is for `flag`
+        or has a flag string that is gone from `snippet`.
+
+    """
+    start, end = window
+    offset = row.offset
+    if start <= offset < end:
+        if row.flag == flag or row.flag not in snippet:
+            return None
+        offset = start + snippet.index(row.flag)
+    elif offset >= end:
+        offset += len(snippet) - (end - start)
+    return replace(
+        row,
+        raw_line=new_line,
+        offset=offset,
+        origin_raw_line=row.origin.raw_line,
+        origin_offset=row.origin.offset,
+    )
+
+
+def _record_repairs(
+    directory: Path, flag: str, dropped: Sequence[Failure], kept: Sequence[Failure]
+) -> None:
+    """
+    Add each of `dropped`'s origins to a running `flag` run's repairs,
+    and save that run, finished when `kept` accounts for the rest.
+
+    Side Effects:
+        Saves ``run.json`` when the run is ``running`` for `flag` and
+        changed. A finished or missing run, or a run for another flag,
+        is left untouched.
+    """
+    run = _load_run(directory)
+    if run is None or run.status != "running" or run.flag != flag:
+        return
+    start_set = set(run.start)
+    repairs = list(run.repairs)
+    for row in dropped:
+        if row.origin in start_set and row.origin not in repairs:
+            repairs.append(row.origin)
+    updated = _maybe_finish(replace(run, repairs=tuple(repairs)), kept)
+    if updated != run:
+        _save_run(directory, updated)
+
+
+def record_splice(  # noqa: PLR0913, PLR0917
+    directory: Path,
+    flag: str,
+    old_line: str,
+    new_line: str,
+    start: int,
+    end: int,
+    snippet: str,
+) -> int:
+    """
+    Re-key the ledger rows of `old_line` after ``old_line[start:end]``
+    was replaced by `snippet`, giving `new_line`.
+
+    A whole-line edit is `start` of ``0`` and `end` of ``len(old_line)``.
+
+    Args:
+        directory: Where ``ledger.json`` and ``run.json`` live.
+        flag: The flag the splice cleared.
+        old_line: The exact raw line before the splice.
+        new_line: The raw line after the splice.
+        start: Index in `old_line` where the replaced window starts.
+        end: Index in `old_line` where the replaced window ends.
+        snippet: The text that took the window's place.
+
+    Side Effects:
+        Rows of `old_line` before `start` keep their offset, and rows at
+        or after `end` shift by the change in length; both move onto
+        `new_line` and keep their entry ids and origin, taking their
+        pre-edit instance as origin when they had none. A row inside the
+        window is dropped when its flag is `flag`, and otherwise kept,
+        at its flag string's first index in `snippet`, only if that
+        string is still in `snippet`. Rewrites ``ledger.json`` when any
+        row changed. When ``run.json`` is ``running`` for `flag`, the
+        origin of each dropped row that is in its start snapshot, and is
+        not already a repair, joins `repairs`; that run is saved before
+        the ledger, and the finish check runs against the new ledger.
+        A finished run, a missing run, or a run for another flag is left
+        byte-for-byte unchanged.
+
+    Returns:
+        How many ledger rows were dropped.
+
+    """
+    directory = Path(directory)
+    ledger = _load_ledger(directory)
+
+    kept: list[Failure] = []
+    dropped: list[Failure] = []
+    for row in ledger:
+        if row.raw_line != old_line:
+            kept.append(row)
+            continue
+        moved = _splice_row(row, new_line, (start, end), snippet, flag)
+        if moved is None:
+            dropped.append(row)
+        else:
+            kept.append(moved)
+
+    if kept == ledger:
+        return 0
+
+    _record_repairs(directory, flag, dropped, kept)
     _save_ledger(directory, kept)
     return len(dropped)
 

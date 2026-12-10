@@ -29,6 +29,7 @@ from boslexicon.reconcile.ledger import (
     append_failure,
     counts,
     open_run,
+    record_splice,
     record_success,
 )
 
@@ -716,3 +717,218 @@ class TestOriginAccounting:
         assert run is not None
         assert run.start == (Instance(NEW_LINE, NEW_OFFSET),)
         assert run.status == "finished"
+
+
+SPLICE_FLAG = "UNCERTAIN"
+SPLICE_OLD_LINE = (
+    SPLICE_FLAG
+    + " "
+    + "a" * 240
+    + " "
+    + "b" * 140
+    + SPLICE_FLAG
+    + " tail"
+)
+
+
+def _splice_row(
+    raw_line: str, offset: int, flag: str = SPLICE_FLAG, **extra
+) -> Failure:
+    return Failure(
+        raw_line=raw_line,
+        offset=offset,
+        flag=flag,
+        reason="anchor",
+        query_words=(),
+        field=None,
+        passage=None,
+        entry_ids=("000465",),
+        **extra,
+    )
+
+
+class TestRecordSplice:
+    """``record_splice`` re-keys the rows of a line after a window edit."""
+
+    def test_shifts_later_rows_and_drops_cleared_ones(self, tmp_path):
+        old_line = "x" * 10 + FLAG + "y" * 381 + FLAG + "z" * 20
+        first, second = 10, 400
+        assert old_line[first : first + len(FLAG)] == FLAG
+        assert old_line[second : second + len(FLAG)] == FLAG
+        start, end = 0, 249
+        snippet = "s" * (end - start - 30)
+        new_line = old_line[:start] + snippet + old_line[end:]
+        _save_ledger(
+            tmp_path,
+            [_splice_row(old_line, first), _splice_row(old_line, second)],
+        )
+
+        dropped = record_splice(
+            tmp_path, FLAG, old_line, new_line, start, end, snippet
+        )
+
+        assert dropped == 1
+        (row,) = _load_ledger(tmp_path)
+        assert row.raw_line == new_line
+        assert row.offset == 370
+        assert new_line[row.offset : row.offset + len(FLAG)] == FLAG
+        assert row.origin == Instance(old_line, second)
+        assert row.entry_ids == ("000465",)
+
+    def test_keeps_other_flag_inside_window_when_it_survives(self, tmp_path):
+        old_line = f"aa {FLAG} bb {OTHER_FLAG} cc {OTHER_FLAG} dd"
+        start, end = 0, old_line.index(" dd")
+        snippet = f"zz {OTHER_FLAG} yy"
+        new_line = old_line[:start] + snippet + old_line[end:]
+        survivor = _splice_row(
+            old_line, old_line.index(OTHER_FLAG), flag=OTHER_FLAG
+        )
+        gone_flag = "GAP"
+        gone = _splice_row(old_line, 3, flag=gone_flag)
+        cleared = _splice_row(old_line, old_line.index(FLAG))
+        _save_ledger(tmp_path, [cleared, survivor, gone])
+
+        dropped = record_splice(
+            tmp_path, FLAG, old_line, new_line, start, end, snippet
+        )
+
+        assert dropped == 2
+        (row,) = _load_ledger(tmp_path)
+        assert row.flag == OTHER_FLAG
+        assert row.raw_line == new_line
+        assert row.offset == start + snippet.index(OTHER_FLAG)
+        assert row.origin == survivor.instance
+
+    def test_rows_before_the_window_keep_their_offset(self, tmp_path):
+        old_line = f"{FLAG} head tail {FLAG} end"
+        start = old_line.index(" tail")
+        end = start + 5
+        snippet = " TAIL!!"
+        new_line = old_line[:start] + snippet + old_line[end:]
+        later = old_line.index(FLAG, 1)
+        _save_ledger(
+            tmp_path,
+            [_splice_row(old_line, 0), _splice_row(old_line, later)],
+        )
+
+        record_splice(
+            tmp_path, OTHER_FLAG, old_line, new_line, start, end, snippet
+        )
+
+        first, second = _load_ledger(tmp_path)
+        assert (first.raw_line, first.offset) == (new_line, 0)
+        assert first.origin == Instance(old_line, 0)
+        assert second.offset == later + len(snippet) - (end - start)
+
+    def test_records_repairs_by_origin(self, tmp_path):
+        old_line = f"{FLAG} one and {FLAG} two"
+        second = old_line.index(FLAG, 1)
+        start, end = 0, len(FLAG)
+        snippet = "fixed"
+        new_line = old_line[:start] + snippet + old_line[end:]
+        other = Instance("other line UNCERTAIN", 11)
+        run = Run(
+            flag=FLAG,
+            status="running",
+            start=(Instance(old_line, 0), Instance(old_line, second), other),
+            successes=(),
+            repairs=(),
+        )
+        _save_run(tmp_path, run)
+        _save_ledger(
+            tmp_path,
+            [_splice_row(old_line, 0), _splice_row(old_line, second)],
+        )
+
+        dropped = record_splice(
+            tmp_path, FLAG, old_line, new_line, start, end, snippet
+        )
+
+        assert dropped == 1
+        saved = _load_run(tmp_path)
+        assert saved is not None
+        assert saved.repairs == (Instance(old_line, 0),)
+        assert saved.status == "running"
+        (row,) = _load_ledger(tmp_path)
+        assert row.origin == Instance(old_line, second)
+
+    def test_repair_uses_origin_of_a_rekeyed_row(self, tmp_path):
+        # A row already re-keyed once is dropped by a second splice: the
+        # repair is its origin, not its current instance.
+        run = _running_run_over_old_instance()
+        _save_run(tmp_path, run)
+        _save_ledger(tmp_path, [_rekeyed_row()])
+
+        # NEW_OFFSET is a stand-in key, so the window is sized to cover it.
+        dropped = record_splice(
+            tmp_path, FLAG, NEW_LINE, "fixed line", 0, NEW_OFFSET + 9, "fixed line"
+        )
+
+        assert dropped == 1
+        saved = _load_run(tmp_path)
+        assert saved is not None
+        assert saved.repairs == (Instance(OLD_LINE, OLD_OFFSET),)
+        assert saved.status == "finished"
+
+    def test_finished_run_is_left_byte_identical(self, tmp_path):
+        old_line = f"{FLAG} one"
+        new_line = "fixed one"
+        finished = Run(
+            flag=FLAG,
+            status="finished",
+            start=(Instance(old_line, 0),),
+            successes=(),
+            repairs=(),
+        )
+        _save_run(tmp_path, finished)
+        before = (tmp_path / "run.json").read_bytes()
+        _save_ledger(tmp_path, [_splice_row(old_line, 0)])
+
+        dropped = record_splice(
+            tmp_path, FLAG, old_line, new_line, 0, len(FLAG), "fixed"
+        )
+
+        assert dropped == 1
+        assert (tmp_path / "run.json").read_bytes() == before
+        assert _load_ledger(tmp_path) == []
+
+    def test_resume_after_saving_one_of_two_flags_keeps_the_other(
+        self, tmp_path
+    ):
+        old_line = f"{FLAG} one and {FLAG} two"
+        second = old_line.index(FLAG, 1)
+        start, end = 0, len(FLAG) + 4
+        snippet = "fixed"
+        new_line = old_line[:start] + snippet + old_line[end:]
+        unrelated = Instance("unrelated UNCERTAIN line", 10)
+        _save_run(
+            tmp_path,
+            Run(
+                flag=FLAG,
+                status="running",
+                start=(
+                    Instance(old_line, 0),
+                    Instance(old_line, second),
+                    unrelated,
+                ),
+                successes=(),
+                repairs=(),
+            ),
+        )
+        _save_ledger(
+            tmp_path,
+            [_splice_row(old_line, 0), _splice_row(old_line, second)],
+        )
+        record_splice(tmp_path, FLAG, old_line, new_line, start, end, snippet)
+        (kept,) = _load_ledger(tmp_path)
+
+        result = open_run(
+            tmp_path, FLAG, [Instance(new_line, kept.offset), unrelated]
+        )
+
+        assert result == OpenRun(must_exit=False, to_fetch=(unrelated,))
+        run = _load_run(tmp_path)
+        assert run is not None
+        assert run.repairs == (Instance(old_line, 0),)
+        assert _load_ledger(tmp_path) == [kept]
+        assert kept.origin == Instance(old_line, second)

@@ -15,7 +15,11 @@ replaces the raw slice between the anchors with that agreed text.
 ``replace_line`` replaces one whole raw line with a submitted
 replacement, refusing a replacement that still carries the flag.
 
-Both functions return an :class:`Edit`. On failure, `Edit.text` is the
+``splice_line`` replaces one window of one whole raw line with a
+submitted snippet, under the same refusals plus a refusal of any line
+break in the snippet.
+
+All three functions return an :class:`Edit`. On failure, `Edit.text` is the
 input `text`, unchanged. On success, `Edit.old_line` is the raw line that
 was replaced, for the caller to use when it drops ledger rows.
 """
@@ -32,7 +36,8 @@ _TAG_RE = re.compile(r"<[^>]*>")
 @dataclass(frozen=True)
 class Edit:
     """
-    The result of :func:`replace_gap` or :func:`replace_line`.
+    The result of :func:`replace_gap`, :func:`replace_line`, or
+    :func:`splice_line`.
 
     Attributes:
         ok: Whether the edit was made.
@@ -239,6 +244,7 @@ def replace_gap(text: str, flag: str, regions: Sequence[str]) -> Edit:
     return Edit(ok=True, text=new_text, reason=None, old_line=old_line)
 
 
+# Removed with the old whole-line review screen in Task 13.
 def replace_line(text: str, old_line: str, new_line: str, flag: str) -> Edit:
     """
     Replace the one occurrence of `old_line` in `text` with `new_line`.
@@ -263,6 +269,52 @@ def replace_line(text: str, old_line: str, new_line: str, flag: str) -> Edit:
 
     at = text.find(old_line)
     new_text = text[:at] + new_line + text[at + len(old_line) :]
+    if not _preserves_shape(text, new_text):
+        return _fail(text, "file")
+
+    return Edit(ok=True, text=new_text, reason=None, old_line=old_line)
+
+
+def splice_line(  # noqa: PLR0913, PLR0917
+    text: str, old_line: str, start: int, end: int, snippet: str, flag: str
+) -> Edit:
+    """
+    Replace ``old_line[start:end]`` with `snippet` in the one line of
+    `text` that is exactly `old_line`.
+
+    Args:
+        text: The raw text holding `old_line` as one whole line.
+        old_line: The exact raw line to edit. Must be exactly one whole
+            line of `text`; a line that merely contains it does not count.
+        start: Index in `old_line` where the replaced window starts.
+        end: Index in `old_line` where the replaced window ends.
+        snippet: The text that takes the window's place. Must hold no
+            line break and must not contain `flag`.
+        flag: The flag that `snippet` must not contain. A different flag
+            string may remain.
+
+    Returns:
+        An :class:`Edit`. On failure, `reason` is ``newline`` for a line
+        break in `snippet`, ``flag`` for `flag` in `snippet`, and
+        ``file`` for a bad window, a line that is not unique, or a changed
+        line count. On success, `old_line` on the result is `old_line`
+        itself.
+
+    """
+    if "\n" in snippet or "\r" in snippet:
+        return _fail(text, "newline")
+    if flag in snippet:
+        return _fail(text, "flag")
+    if not 0 <= start <= end <= len(old_line):
+        return _fail(text, "file")
+
+    lines = text.split("\n")
+    if lines.count(old_line) != 1:
+        return _fail(text, "file")
+
+    new_line = old_line[:start] + snippet + old_line[end:]
+    lines[lines.index(old_line)] = new_line
+    new_text = "\n".join(lines)
     if not _preserves_shape(text, new_text):
         return _fail(text, "file")
 
