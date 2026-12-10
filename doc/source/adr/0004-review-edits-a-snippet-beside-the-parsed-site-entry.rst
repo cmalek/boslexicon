@@ -33,7 +33,7 @@ A row gains ``entry_ids``: the six-digit ids, in ADR 0003's sense, of the entry 
 
 The left pane shows the pages in ``entry_ids``, and ``F2`` and ``F3`` step between them when there is more than one. A row with none shows ``no entry recorded`` and offers ``F5``, which looks the entry up.
 
-``F5`` is the only network path in ``review``. It sends one search through the same fetcher ``resolve`` uses, with the same user agent, wait, and cache settings, for the opening token of the raw line in the site's ``headword`` field. The spike note lists ``headword`` among the searchable fields, but ``resolve`` has only ever searched ``examples`` and ``fulltext``, and it keeps a result only when its ``search`` text holds the query word. Whether a headword search returns the entry, and whether that filter keeps it, is confirmed by one live request before ``F5`` is built. ``F5`` keeps the result entry pages whose headword equals the token once macrons, acutes, hyphens, and case are removed and ``ð`` is read as ``þ``, writes their ids onto the row, and caches the pages. The search and each page fetched wait the configured seconds, so a lookup takes several seconds and runs in a background thread with a visible status. ``review`` never fetches at startup or without a keypress.
+``F5`` is the only network path in ``review``. It sends one search through the same fetcher ``resolve`` uses, with the same user agent, wait, and cache settings, for the opening token of the raw line in the site's ``headword`` field. The spike note lists ``headword`` among the searchable fields, but ``resolve`` has only ever searched ``examples`` and ``fulltext``, and it keeps a result only when its ``search`` text holds the query word. On 10 December 2026, with the author's approval, one live ``headword`` search for ``gehende``, with the configured wait and user agent, returned entry 048274 among six entries whose headword equals the token. The field search works and the results filter keeps it. ``F5`` keeps the result entry pages whose headword equals the token once macrons, acutes, hyphens, and case are removed and ``ð`` is read as ``þ``, writes their ids onto the row, and caches the pages. The search and each page fetched wait the configured seconds, so a lookup takes several seconds and runs in a background thread with a visible status. ``review`` never fetches at startup or without a keypress.
 
 3. Marking the sense that matches
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -67,6 +67,8 @@ Flags whose windows do not overlap are separate steps in line order. After a sav
 After each splice, the line's remaining ledger rows are re-keyed to the new raw line with offsets shifted by the change in length. A row never points at a line that no longer exists.
 
 Re-keying must not break the run's accounting. The run's start snapshot holds each instance as it was at the start, and the finish check needs every start instance to be a success, a remaining failure, or a repair. Each row therefore gains ``origin_raw_line`` and ``origin_offset``, the instance it began as. A row that was never re-keyed has an origin equal to its own instance. Failed counts, the finish check, and repairs all use the origin. A repair is recorded for a cleared flag's origin, not for its current instance. Resuming a running snapshot compares its start instances with rows by origin, so a re-keyed row is not mistaken for a start instance whose line is gone. A new run takes its snapshot from the file as it is, so it resets every surviving row's origin to its own instance. This changes ``record_review``, which today drops every row for the old line and records repairs by current instance.
+
+The ``flag N of M on this line`` header counts steps saved in the current session, so saving flag 1 of 2 shows flag 2 of 2. The count restarts when the screen is reopened, and a fresh session shows only the steps that remain.
 
 The saved count rises by the number of flags a save cleared. A repair is still recorded only when the run is ``running`` and its flag is the flag ``review`` was given.
 
@@ -115,7 +117,7 @@ Consequences
 This ADR changes locked ADR 0002 behavior, and its tests change with it:
 
 - A ledger row gains ``entry_ids``, ``origin_raw_line``, and ``origin_offset``. Existing rows load with defaults.
-- ``record_review`` re-keys rows and records repairs and failed counts by origin.
+- ``record_splice`` replaced ``record_review``. It re-keys rows and records repairs and failed counts by origin.
 - ``review`` is no longer fetch-free. It fetches on ``F5`` only.
 - ``review`` refuses a save by snippet, not by whole line, and gains a splice function.
 - The remediation screen's keys change, and Enter no longer skips.
@@ -123,7 +125,7 @@ This ADR changes locked ADR 0002 behavior, and its tests change with it:
 
 Not decided here: queue order, which stays in ledger order; whether ``resolve`` should relax its rules to clear some of the 120 ``shared-line`` rows; and prefilling the snippet with the site's own reading for the 178 rows that store a site passage. The last would likely save the most time, and a later ADR should weigh it.
 
-Also not decided: whether to fill ``entry_ids`` on the 354 existing rows from the cache, without any request. Each row stores the words ``resolve`` searched, and the pages that search returned were cached. Matching those words, with acutes, against each cached page's ``search`` text gives 192 of the 354 rows at least one page (162 none, 54 with three or more), against 151 by headword. The rest need ``F5``, one live search each at several seconds a request. A one-off backfill would spare most of those lookups, and its cost is one more command.
+The backfill of ``entry_ids`` on the existing rows from the cache, without any request, was built as ``boslexicon reconcile link-entries FLAG``. Each row stores the words ``resolve`` searched, and the pages that search returned were cached. Matching those words, with acutes, against each cached page's ``search`` text gives 192 of the 354 rows at least one page (162 none, 54 with three or more), against 151 by headword. The rest need ``F5``, one live search each at several seconds a request. On a read-only dry run the backfill linked 192 of the 354 rows, which spares most of those lookups.
 
 Considered options
 ------------------

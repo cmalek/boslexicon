@@ -7,6 +7,10 @@ bosworthtoller.com remains the authority for the printed text. The command does 
 
 **Status:** proposed
 
+.. note::
+
+   Sections 2, 4, and 5 are amended by ADR 0004.
+
 Decision
 --------
 
