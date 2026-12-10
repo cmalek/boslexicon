@@ -36,7 +36,8 @@ def test_regions_match_golden_hashes() -> None:
             assert regions is None, page.stem
         else:
             assert regions is not None, page.stem
-            joined = "\x00".join([regions.preview, regions.examples, regions.search])
+            parts = [regions.preview, regions.examples, regions.search]
+            joined = "\x00".join(parts)
             assert hashlib.sha256(joined.encode()).hexdigest() == expected, page.stem
 
 
@@ -80,7 +81,9 @@ def test_no_unlisted_classes() -> None:
         for xpath in REGION_ROOTS:
             for region in root.xpath(xpath):
                 for element in region.iter():
-                    for token in (getattr(element, "get", lambda _: None)("class") or "").split():
+                    if not isinstance(element.tag, str):
+                        continue
+                    for token in (element.get("class") or "").split():
                         if token.startswith("btd--") and token not in known:
                             unseen.setdefault(token, stem)
     assert unseen == {}
@@ -126,7 +129,9 @@ def test_no_body_words_are_lost() -> None:
         )[0]
         words = Counter(w for t in wrapper.xpath(f".//text(){skip}") for w in t.split())
         missing = words - _model_words(entry)
-        missing = Counter({w: n for w, n in missing.items() if any(c.isalnum() for c in w)})
+        missing = Counter(
+            {w: n for w, n in missing.items() if any(c.isalnum() for c in w)}
+        )
         if missing:
             lost[stem] = missing
     assert lost == {}

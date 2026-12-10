@@ -15,6 +15,7 @@ from pydantic import BaseModel, ConfigDict, Field
 class _Frozen(BaseModel):
     """Base for every entry model: immutable once built."""
 
+    #: Pydantic settings: instances cannot be changed after construction.
     model_config = ConfigDict(frozen=True)
 
 

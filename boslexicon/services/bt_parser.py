@@ -8,9 +8,12 @@ from __future__ import annotations
 
 import json
 import re
-from collections.abc import Callable
+from typing import TYPE_CHECKING
 
 from lxml import etree, html
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 from ..models.bt_entry import (
     BTEntry,
@@ -51,7 +54,9 @@ _OUTSIDE_WRAPPER = (
 )
 
 #: Formatting tags whose text is kept without a warning.
-PLAIN_TAGS: frozenset[str] = frozenset({"b", "i", "u", "sup", "sub", "br", "em", "strong"})
+PLAIN_TAGS: frozenset[str] = frozenset(
+    {"b", "i", "u", "sup", "sub", "br", "em", "strong"}
+)
 
 #: ``btd--`` classes the parser reads.
 MAPPED_CLASSES: frozenset[str] = frozenset(
@@ -123,29 +128,38 @@ class MissingRegionError(ValueError):
 #: Where the ``window.__NUXT__`` SSR-state script starts, and the tag
 #: it is embedded in.
 _NUXT_MARKER = "window.__NUXT__"
+#: The closing tag of that script.
 _SCRIPT_CLOSE = "</script>"
 
 #: The two JS object keys read out of that script. Quoted from the
 #: spike note's Step 5.
 _BODY_MARKER = 'body:"'
+#: The key of the entry's search text.
 _SEARCH_MARKER = 'search:"'
 
 #: The rendered-DOM marker for one example citation. Quoted from the
 #: spike note's Step 5.
 _EXAMPLE_OPEN = '<li class="btd--entry-sense-example">'
 
+#: Opening ``<li>`` tag, for depth tracking.
 _LI_OPEN_RE = re.compile(r"<li\b", re.IGNORECASE)
+#: Closing ``</li>`` tag, for depth tracking.
 _LI_CLOSE_RE = re.compile(r"</li\s*>", re.IGNORECASE)
 
 
 def _extract_js_string(script: str, value_start: int) -> str:
     """
-    The raw (still-escaped) text of a JS double-quoted string literal
-    whose content starts at `value_start`, up to its closing quote.
+    Read a JS double-quoted string literal out of a script.
+
+    Args:
+        script: The script text.
+        value_start: Index where the literal's content starts.
 
     Raises:
-        MissingRegionError: The string is never closed before `script`
-            ends.
+        MissingRegionError: The string is never closed before `script` ends.
+
+    Returns:
+        The raw (still-escaped) text up to the closing quote.
 
     """
     i = value_start
@@ -163,19 +177,36 @@ def _extract_js_string(script: str, value_start: int) -> str:
 
 
 def _decode_js_string(raw: str) -> str:
-    """
-    Turn a JS double-quoted string literal's raw (still-escaped) inner
-    text into real text.
+    r"""
+    Turn a JS string literal's raw inner text into real text.
 
-    JS escapes this payload actually uses (``\\uXXXX``, ``\\"``,
-    ``\\n``, ``\\\\``) are also valid JSON escapes, so re-quoting and
-    decoding as JSON is exact.
+    JS escapes this payload uses (``\\uXXXX``, ``\\"``, ``\\n``, ``\\\\``) are also
+    valid JSON escapes, so re-quoting and decoding as JSON is exact.
+
+    Args:
+        raw: The raw, still-escaped inner text.
+
+    Returns:
+        The decoded text.
+
     """
     return json.loads(f'"{raw}"')
 
 
 def _nuxt_script(document: str) -> str:
-    """The ``<script>`` tag's content starting at ``window.__NUXT__``."""
+    """
+    Find the ``window.__NUXT__`` script.
+
+    Args:
+        document: The page text.
+
+    Raises:
+        MissingRegionError: The page has no such payload.
+
+    Returns:
+        The ``<script>`` content starting at ``window.__NUXT__``.
+
+    """
     start = document.find(_NUXT_MARKER)
     if start == -1:
         msg = "No window.__NUXT__ payload in the document."
@@ -187,7 +218,20 @@ def _nuxt_script(document: str) -> str:
 
 
 def _first_js_value(script: str, marker: str) -> str:
-    """The decoded value of the first ``marker`` key in `script`."""
+    """
+    Read the first value for a key in the payload script.
+
+    Args:
+        script: The script text.
+        marker: The key and opening quote, such as ``body:"``.
+
+    Raises:
+        MissingRegionError: The marker is absent.
+
+    Returns:
+        The decoded string value.
+
+    """
     at = script.find(marker)
     if at == -1:
         msg = f"No {marker!r} marker in the window.__NUXT__ payload."
@@ -198,16 +242,21 @@ def _first_js_value(script: str, marker: str) -> str:
 
 def _examples_region(document: str) -> str:
     """
-    Every ``btd--entry-sense-example`` element's raw HTML, in document
-    order, joined by a newline.
+    Collect every example element's raw HTML.
 
-    A nested ``<li>`` (a reference, inside one example) is tracked by
-    depth, so an example's own closing ``</li>`` is found even when a
-    nested ``<li>...</li>`` closes first.
+    A nested ``<li>`` (a reference inside one example) is tracked by depth, so
+    an example's own closing ``</li>`` is found even when a nested one closes
+    first.
+
+    Args:
+        document: The page text.
 
     Raises:
-        MissingRegionError: No such element is in `document`, or one is
-            never closed.
+        MissingRegionError: No example element is present, or one is never
+            closed.
+
+    Returns:
+        The elements in document order, joined by a newline.
 
     """
     pieces: list[str] = []
@@ -281,6 +330,14 @@ class _PageParser:
     """
 
     def __init__(self, root: html.HtmlElement, entry_id: str) -> None:
+        """
+        Hold the parsed tree and entry id for one page.
+
+        Args:
+            root: The parsed document root.
+            entry_id: The six-digit entry id.
+
+        """
         #: The document root.
         self._root = root
         #: The entry id given by the caller.
@@ -289,10 +346,31 @@ class _PageParser:
         self._warnings: list[str] = []
 
     def _first(self, tag: str, name: str) -> html.HtmlElement | None:
+        """
+        Find the first element with a tag and class.
+
+        Args:
+            tag: The tag name.
+            name: One class token.
+
+        Returns:
+            The element, or ``None``.
+
+        """
         found = self._root.xpath(f"//{tag}[{_has_class(name)}]")
         return found[0] if found else None
 
     def _headword(self) -> str:
+        """
+        Read the headword.
+
+        Raises:
+            BTParseError: The headword is missing or empty.
+
+        Returns:
+            The headword text.
+
+        """
         element = self._first("h1", "btd--entry-headword")
         if element is None or not _text(element):
             msg = f"entry {self._entry_id}: no headword"
@@ -300,6 +378,13 @@ class _PageParser:
         return _text(element)
 
     def _categories(self) -> list[BTWordCategory]:
+        """
+        Read the word categories.
+
+        Returns:
+            One category per list item; empty when the list is empty or absent.
+
+        """
         listing = self._first("ul", "btd--entry-word-categories")
         if listing is None:
             return []
@@ -309,18 +394,37 @@ class _PageParser:
             detail_spans = item.xpath(f".//span[{detail_class}]")
             detail = _text(detail_spans[0]) if detail_spans else None
             strong = item.xpath("./strong")
-            if strong:
-                pos = _text(strong[0])
-            else:
-                pos = _text(item)
+            pos = _text(strong[0] if strong else item)
             if pos:
                 categories.append(BTWordCategory(pos=pos, detail=detail))
         return categories
 
     def _tokens(self, element: html.HtmlElement) -> set[str]:
+        """
+        Return an element's class tokens.
+
+        Args:
+            element: The element.
+
+        Returns:
+            The set of class tokens.
+
+        """
         return set((element.get("class") or "").split())
 
     def _is(self, element: html.HtmlElement, tag: str, name: str) -> bool:
+        """
+        Test an element's tag and one class token.
+
+        Args:
+            element: The element.
+            tag: The expected tag name.
+            name: The expected class token.
+
+        Returns:
+            ``True`` on a match.
+
+        """
         return element.tag == tag and name in self._tokens(element)
 
     def _add_text(
@@ -330,6 +434,20 @@ class _PageParser:
         *,
         drop_separators: bool,
     ) -> None:
+        """
+        Append a text run as a plain inline.
+
+        Args:
+            out: The list to append to.
+            text: The raw text, or ``None``.
+
+        Keyword Args:
+            drop_separators: Skip runs made only of ``:;,.`` and spaces.
+
+        Side Effects:
+            Appends to `out`.
+
+        """
         collapsed = " ".join((text or "").split())
         if not collapsed:
             return
@@ -338,6 +456,20 @@ class _PageParser:
         out.append(BTInline(text=collapsed))
 
     def _add_node(self, out: list[BTInline], node: html.HtmlElement) -> None:
+        """
+        Append one element's content as inlines.
+
+        Spans of a known kind keep their kind, embedded boxes keep theirs, and an
+        unknown element is kept as plain text and recorded in the warnings.
+
+        Args:
+            out: The list to append to.
+            node: The element.
+
+        Side Effects:
+            Appends to `out` and to the page warnings.
+
+        """
         if not isinstance(node.tag, str):
             return
         if self._is(node, "div", "btd--entry-definition"):
@@ -359,7 +491,20 @@ class _PageParser:
         self._add_text(out, node.text_content(), drop_separators=False)
 
     def _add_box(self, out: list[BTInline], node: html.HtmlElement) -> bool:
-        """Add a box embedded in running text as one inline. True if it was."""
+        """
+        Add a box embedded in running text as one inline.
+
+        Args:
+            out: The list to append to.
+            node: The element.
+
+        Side Effects:
+            Appends to `out`.
+
+        Returns:
+            ``True`` when `node` was an embedded box.
+
+        """
         for tag, name, kind in _EMBEDDED:
             if self._is(node, tag, name):
                 title = _has_class("btd--entry-section-title")
@@ -377,6 +522,20 @@ class _PageParser:
         stop: Callable[[html.HtmlElement], bool] | None = None,
         drop_separators: bool = False,
     ) -> list[BTInline]:
+        """
+        Collect an element's text and children as inlines.
+
+        Args:
+            element: The element.
+
+        Keyword Args:
+            stop: Ends the walk at the first child it accepts.
+            drop_separators: Skip separator-only text runs.
+
+        Returns:
+            The inlines in document order.
+
+        """
         out: list[BTInline] = []
         self._add_text(out, element.text, drop_separators=drop_separators)
         for child in element:
@@ -387,9 +546,29 @@ class _PageParser:
         return out
 
     def _is_sense(self, element: html.HtmlElement) -> bool:
+        """
+        Test whether an element is a sense section.
+
+        Args:
+            element: The element.
+
+        Returns:
+            ``True`` for ``section.btd--entry-sense``.
+
+        """
         return self._is(element, "section", "btd--entry-sense")
 
     def _ends_definition(self, child: html.HtmlElement) -> bool:
+        """
+        Test whether a child ends a sense's definition.
+
+        Args:
+            child: A child of a sense.
+
+        Returns:
+            ``True`` for a child sense, an example list, or the examples button.
+
+        """
         return (
             self._is_sense(child)
             or self._is(child, "ul", "btd--entry-sense-examples")
@@ -400,9 +579,16 @@ class _PageParser:
         """
         Read a reference list.
 
-        Each ``li`` is one reference. Loose text after an ``li`` that is more
-        than a separator continues that reference; loose text before the first
-        ``li``, or in a list with none, is a reference of its own.
+        Each ``li`` is one reference. Loose text after an ``li`` that is more than a
+        separator continues that reference; loose text before the first ``li``, or in
+        a list with none, is a reference of its own.
+
+        Args:
+            listing: The ``ul`` of references.
+
+        Returns:
+            The references in order.
+
         """
         refs: list[str] = []
 
@@ -421,11 +607,22 @@ class _PageParser:
                 add(_text(child), join=False)
                 add(child.tail, join=True)
             else:
-                add(child.text_content() if isinstance(child.tag, str) else "", join=bool(refs))
+                text = child.text_content() if isinstance(child.tag, str) else ""
+                add(text, join=bool(refs))
                 add(child.tail, join=True)
         return refs
 
     def _example(self, item: html.HtmlElement) -> BTExample:
+        """
+        Read one example.
+
+        Args:
+            item: The example ``li``.
+
+        Returns:
+            The example, with original text, translation and references.
+
+        """
         original: list[BTInline] = []
         translations: list[str] = []
         references: list[str] = []
@@ -452,7 +649,19 @@ class _PageParser:
     def _runs(
         self, sense: html.HtmlElement
     ) -> tuple[list[BTInline], list[BTInline]]:
-        """Split a sense's own text into definition and trailing runs."""
+        """
+        Split a sense's own text into definition and trailing runs.
+
+        Args:
+            sense: The sense section.
+
+        Side Effects:
+            May append to the page warnings.
+
+        Returns:
+            The definition inlines and the trailing inlines.
+
+        """
         definition: list[BTInline] = []
         trailing: list[BTInline] = []
         self._add_text(definition, sense.text, drop_separators=True)
@@ -466,7 +675,16 @@ class _PageParser:
         return definition, trailing
 
     def _examples(self, parent: html.HtmlElement) -> list[BTExample]:
-        """Read the examples of every example list directly under `parent`."""
+        """
+        Read the examples of every example list directly under a parent.
+
+        Args:
+            parent: A sense or the body wrapper.
+
+        Returns:
+            The examples in order.
+
+        """
         out: list[BTExample] = []
         for listing in parent.xpath(
             f"./ul[{_has_class('btd--entry-sense-examples')}]"
@@ -478,8 +696,15 @@ class _PageParser:
         """
         Read one example list.
 
-        Loose text between examples becomes an example of its own, so it is
-        not lost. A list nested in a list (malformed pages) is read in place.
+        Loose text between examples becomes an example of its own, so it is not
+        lost. A list nested in a list (malformed pages) is read in place.
+
+        Args:
+            listing: The example ``ul``.
+
+        Returns:
+            The examples in order.
+
         """
         out: list[BTExample] = []
 
@@ -504,6 +729,16 @@ class _PageParser:
         return out
 
     def _senses(self, parents: list[html.HtmlElement]) -> list[BTSense]:
+        """
+        Read sections as senses, recursively.
+
+        Args:
+            parents: The sense sections.
+
+        Returns:
+            One sense per section, children included.
+
+        """
         senses = []
         child_path = f"./section[{_has_class('btd--entry-sense')}]"
         for sense in parents:
@@ -520,7 +755,16 @@ class _PageParser:
         return senses
 
     def _entry_level(self, wrapper: html.HtmlElement) -> BTSense | None:
-        """Content outside any sense section, as one unlabelled sense."""
+        """
+        Read content outside any sense section as one unlabelled sense.
+
+        Args:
+            wrapper: The body's unclassed wrapper ``div``.
+
+        Returns:
+            The sense, or ``None`` when the wrapper holds no such content.
+
+        """
         out: list[BTInline] = []
         loose: list[BTExample] = []
         self._add_text(out, wrapper.text, drop_separators=True)
@@ -538,6 +782,13 @@ class _PageParser:
         return BTSense(label="", definition=out, examples=examples, children=[])
 
     def _grammar(self) -> BTGrammar | None:
+        """
+        Read the entry's grammar box, ignoring boxes embedded in senses.
+
+        Returns:
+            The grammar, or ``None`` when the page has none.
+
+        """
         found = self._root.xpath(
             f"//section[{_has_class('btd--entry-grammar')}]{_OUTSIDE_WRAPPER}"
         )
@@ -551,13 +802,27 @@ class _PageParser:
         return BTGrammar(text=_text(box), variants=variants)
 
     def _wright(self) -> list[BTLink]:
+        """
+        Read the Wright grammar links.
+
+        Returns:
+            One link per anchor in the section titled for Wright's grammar.
+
+        """
         links = self._root.xpath(
             "//section[contains(div[@class='btd--entry-section-title'], "
-            "\"Wright\")]//a[@href]"
+            '"Wright")]//a[@href]'
         )
         return [BTLink(name=_text(a), url=a.get("href")) for a in links]
 
     def _etymology(self) -> BTEtymology | None:
+        """
+        Read the entry's etymology, ignoring ones embedded in senses.
+
+        Returns:
+            The etymology, or ``None`` when the page has none.
+
+        """
         sections = self._root.xpath(
             f"//section[{_has_class('btd--entry-etymology')}]{_OUTSIDE_WRAPPER}"
         )
@@ -582,21 +847,51 @@ class _PageParser:
         return BTEtymology(text=text, items=items)
 
     def _derived_forms(self) -> list[str]:
+        """
+        Read the derived forms.
+
+        Returns:
+            The text of each derived form.
+
+        """
         spans = self._root.xpath(
             f"//span[{_has_class('btd--entry-derived-form')}]"
         )
         return [_text(span) for span in spans]
 
     def _entry_ref(self, href: str, headword: str | None) -> BTEntryRef | None:
-        tail = href.split("#")[0].split("?")[0].rstrip("/").rsplit("/", 1)[-1]
+        """
+        Build a reference to another entry from a link.
+
+        Args:
+            href: The link target, such as ``/49045``.
+            headword: The link text, or ``None``.
+
+        Returns:
+            The reference with a six-digit id, or ``None`` when the target is not an
+            entry path.
+
+        """
+        path = href.split("#", 1)[0].split("?", 1)[0]
+        tail = path.rstrip("/").rsplit("/", 1)[-1]
         if not tail.isdigit():
             return None
         return BTEntryRef(entry_id=tail.zfill(6), headword=headword or None)
 
     def _cross_references(self) -> tuple[list[BTEntryRef], list[BTEntryRef]]:
+        """
+        Read the linked and similar entries.
+
+        Side Effects:
+            Appends a warning for a linked section with neither title position.
+
+        Returns:
+            The linked entries and the similar entries.
+
+        """
         linked: list[BTEntryRef] = []
         similar: list[BTEntryRef] = []
-        title = "div[%s]" % _has_class("btd--entry-section-title")
+        title = f"div[{_has_class('btd--entry-section-title')}]"
         found = self._root.xpath(
             f"//section[{_has_class('btd--entry-linked')}]{_OUTSIDE_WRAPPER}"
         )
@@ -615,12 +910,26 @@ class _PageParser:
         return linked, similar
 
     def _dictionary_links(self) -> list[BTLink]:
+        """
+        Read the links to other dictionaries.
+
+        Returns:
+            One link per ``btd--entry-database-link`` anchor.
+
+        """
         anchors = self._root.xpath(
             f"//a[{_has_class('btd--entry-database-link')}]"
         )
         return [BTLink(name=_text(a), url=a.get("href") or "") for a in anchors]
 
     def _information(self) -> BTInformation | None:
+        """
+        Read the entry information box.
+
+        Returns:
+            The information, or ``None`` when the box is absent.
+
+        """
         box = self._first("section", "btd--entry-information")
         if box is None:
             return None
@@ -636,6 +945,13 @@ class _PageParser:
         )
 
     def _navigation(self) -> tuple[BTEntryRef | None, BTEntryRef | None]:
+        """
+        Read the previous and next entry links.
+
+        Returns:
+            The previous and next references; either may be ``None``.
+
+        """
         nav = self._first("div", "btd--entry-navigation")
         if nav is None:
             return None, None
@@ -655,6 +971,16 @@ class _PageParser:
         return previous, following
 
     def _preface(self, body: html.HtmlElement) -> str | None:
+        """
+        Read the loose text after the leading ``<?xml?>`` comment.
+
+        Args:
+            body: The ``section.btd--entry-body`` element.
+
+        Returns:
+            The collapsed text, or ``None`` when blank.
+
+        """
         wrapper = body.xpath("./div")
         if not wrapper or not len(wrapper[0]):
             return None
