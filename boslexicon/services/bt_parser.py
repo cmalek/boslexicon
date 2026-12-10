@@ -12,6 +12,9 @@ from lxml import etree, html
 
 from ..models.bt_entry import (
     BTEntry,
+    BTEntryRef,
+    BTEtymology,
+    BTEtymologyItem,
     BTExample,
     BTGrammar,
     BTInline,
@@ -269,6 +272,60 @@ class _PageParser:
         )
         return [BTLink(name=_text(a), url=a.get("href")) for a in links]
 
+    def _etymology(self) -> BTEtymology | None:
+        sections = self._root.xpath(
+            f"//section[{_has_class('btd--entry-etymology')}]"
+        )
+        if not sections:
+            return None
+        items = []
+        for section in sections:
+            for div in section.xpath(
+                f".//div[{_has_class('btd--entry-etymology-item')}]"
+            ):
+                src = _has_class("btd--entry-etymology-source")
+                items.append(
+                    BTEtymologyItem(
+                        sources=[_text(e) for e in div.xpath(f".//span[{src}]")],
+                        forms=[
+                            _text(e)
+                            for e in div.xpath(f".//span[{_has_class('cognate')}]")
+                        ],
+                    )
+                )
+        text = " ".join(_text(s) for s in sections)
+        return BTEtymology(text=text, items=items)
+
+    def _derived_forms(self) -> list[str]:
+        spans = self._root.xpath(
+            f"//span[{_has_class('btd--entry-derived-form')}]"
+        )
+        return [_text(span) for span in spans]
+
+    def _entry_ref(self, href: str, headword: str | None) -> BTEntryRef | None:
+        tail = href.split("#")[0].split("?")[0].rstrip("/").rsplit("/", 1)[-1]
+        if not tail.isdigit():
+            return None
+        return BTEntryRef(entry_id=tail.zfill(6), headword=headword or None)
+
+    def _cross_references(self) -> tuple[list[BTEntryRef], list[BTEntryRef]]:
+        linked: list[BTEntryRef] = []
+        similar: list[BTEntryRef] = []
+        title = "div[%s]" % _has_class("btd--entry-section-title")
+        for section in self._root.xpath(f"//section[{_has_class('btd--entry-linked')}]"):
+            if section.xpath(f"./{title}"):
+                target = linked
+            elif section.xpath(f"./preceding-sibling::*[1][self::{title}]"):
+                target = similar
+            else:
+                self._warnings.append("section.btd--entry-linked")
+                continue
+            for anchor in section.xpath(".//a[@href]"):
+                ref = self._entry_ref(anchor.get("href"), _text(anchor))
+                if ref is not None:
+                    target.append(ref)
+        return linked, similar
+
     def _preface(self, body: html.HtmlElement) -> str | None:
         wrapper = body.xpath("./div")
         if not wrapper or not len(wrapper[0]):
@@ -301,12 +358,17 @@ class _PageParser:
         leading = self._entry_level(wrapper[0]) if wrapper else None
         if leading is not None:
             senses.insert(0, leading)
+        linked, similar = self._cross_references()
         return BTEntry(
             entry_id=self._entry_id,
             headword=headword,
             categories=self._categories(),
             grammar=self._grammar(),
             wright=self._wright(),
+            etymology=self._etymology(),
+            derived_forms=self._derived_forms(),
+            linked=linked,
+            similar=similar,
             preface=self._preface(body),
             senses=senses,
             warnings=self._warnings,

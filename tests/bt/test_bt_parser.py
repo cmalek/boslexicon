@@ -6,6 +6,8 @@ import pytest
 
 from boslexicon.models.bt_entry import (
     BTEntry,
+    BTEntryRef,
+    BTEtymology,
     BTExample,
     BTInline,
     BTLink,
@@ -233,3 +235,39 @@ def test_no_grammar_is_none() -> None:
     entry = parse("051647")
     assert entry.grammar is None
     assert entry.wright == []
+
+
+def test_plain_etymology_055718() -> None:
+    assert parse("055718").etymology == BTEtymology(text="[From Latin.]", items=[])
+
+
+def test_structured_etymology_026847() -> None:
+    etymology = parse("026847").etymology
+    assert etymology is not None
+    assert len(etymology.items) == 5
+    assert all(item.sources for item in etymology.items)
+    assert any(item.forms for item in etymology.items)
+    assert "[O. Frs." in etymology.text
+
+
+def test_no_etymology_is_none_000465() -> None:
+    assert parse("000465").etymology is None
+
+
+def test_derived_forms_011037() -> None:
+    assert parse("011037").derived_forms == ["here-flýma"]
+
+
+def test_linked_entries_026847_and_000465() -> None:
+    byrd = parse("026847")
+    assert byrd.linked == [BTEntryRef(entry_id="005586", headword="byrd-scype")]
+    genga = parse("000465")
+    assert genga.linked == [BTEntryRef(entry_id="049045", headword="-genga")]
+    assert byrd.similar == []
+    assert genga.similar == []
+
+
+def test_similar_entries_051655() -> None:
+    entry = parse("051655")
+    assert entry.similar == [BTEntryRef(entry_id="018439", headword="healsed")]
+    assert entry.linked == []
