@@ -15,7 +15,7 @@ Decision
 
 ``AbbreviationIndex`` in ``boslexicon.services.abbreviation_index`` loads the file once, unescapes the entities to NFC, and looks abbreviations up on a fold of the heading and every spelling: marks stripped, case dropped, ``ð`` read as ``þ``, ``æ`` read as ``ae``, whitespace removed and a trailing ``.``, ``;`` or ``,`` dropped. ``Ælfc.``, ``AElfc.`` and ``Aelfc.`` are one key, and ``O.H.Ger.`` is ``O. H. Ger.``. One abbreviation can name several records; ``lookup`` returns them all.
 
-An attribution is the longest run of whole tokens that folds to a known abbreviation of at least two letters and is directly followed by a reference: a number, a roman numeral or ``p.``. A bare word that happens to be a heading is not an attribution. Of two overlapping matches (``Lchdm.`` before ``iii.``, and ``Lchdm. iii.`` before ``162``) the longer is kept.
+An attribution is the longest run of whole tokens that folds to a known abbreviation of at least two letters and is directly followed by a reference: a number, a roman numeral or ``p.``. A bare word that happens to be a heading is not an attribution, and a word printed in lowercase is not a heading printed with a capital (``mín 3`` is not ``Min.``, Minot). ``A. D.`` before a year of three or four digits is anno Domini, not Böddeker's *Altenglische Dichtungen*. Of two overlapping matches (``Lchdm.`` before ``iii.``, and ``Lchdm. iii.`` before ``162``) the longer is kept.
 
 A language label is one of the unambiguous labels ``Icel.``, ``Goth.``, ``O. Sax.``, ``O. H. Ger.``, ``M. H. Ger.``, ``O. L. Ger.``, ``O. Frs.``, ``O. Nrs.`` and ``Lat.``, or a heading whose description is the name of a language other than Old English. It is matched as whole tokens, case-sensitively, with dots and spaces optional, so ``Goth,`` and ``O.H.Ger.`` match.
 
@@ -31,19 +31,21 @@ The rules are applied in this order, and the first that decides wins:
 - An entry in the override file. The evidence is ``override``.
 - The record, or another record with the same heading, is a language name (``Icelandic``, ``Old Saxon``): that language.
 - A cross-reference (``v. Blickl. Homl.``, ``The same``, ``See …``) inherits the target's verdict, with ``resolved_via`` naming the target. A cycle gives ``other`` at low confidence.
-- Keyword rules in ``boslexicon.services.source_language_rules``, in tiers: authors, reference works (dictionaries, grammars, journals, catalogues, which are ``not_a_text``), named texts of a specific language (``Heliand``, ``Otfrid``, ``Edda``, ``Ulfilas``), Old English evidence (``Anglo-Saxon``, ``Codex Exoniensis``, ``Vercelli``, ``Alfred``, glosses, charters, laws, ``Leechdoms``, named poems), Middle English evidence (``Middle English``, ``E.E.T.S.`` without Old English evidence, a list of Middle English titles), and weak evidence at low confidence. A reference-work rule looks only at the title, the first clause of the description. Strong evidence for two languages lowers the confidence.
+- Keyword rules in ``boslexicon.services.source_language_rules``, in tiers: authors, reference works (dictionaries, grammars, journals, catalogues, which are ``not_a_text``), named texts of a specific language (``Heliand``, ``Otfrid``, ``Edda``, ``Ulfilas``), Old English evidence (``Anglo-Saxon``, ``Codex Exoniensis``, ``Vercelli``, ``Alfred``, glosses, charters, laws, ``Leechdoms``, named poems, and Old English texts printed by the E.E.T.S. such as Morris's *Legends of the Holy Rood*), Middle English evidence (``Middle English``, ``E.E.T.S.`` without Old English evidence, a list of Middle English titles), and weak evidence at low confidence. A reference-work rule looks only at the title, the first clause of the description. Strong evidence for two languages lowers the confidence.
 - Fallbacks at low confidence: a record with the same heading, a heading family, then the abbreviations the description mentions.
 
 ``oe`` is given only on positive evidence. A record with none is ``other`` at low confidence.
 
-The override file is the setting ``abbreviation_languages_file``, by default ``data/abbreviation_languages.json``, which starts as ``{}``. It maps a heading to a language value. An unknown language value is an error at load time. A missing file is an empty override.
+The override file is the setting ``abbreviation_languages_file``, by default ``data/abbreviation_languages.json``, which starts as ``{}``. It maps a heading, exactly as the record prints it, to a language value, and covers every record with that heading. A missing file is an empty override. A file that is not JSON or not an object, or a value that is not a language, stops the program with an error naming the file (``LexiconDataError``; the command line shows it without a traceback), as does a missing or malformed abbreviations file. An override whose heading is in no record is a warning: ``abbreviations expand`` prints it on stderr, and ``review`` and ``reconcile link-entries`` log it.
 
-On the real file the classifier gives ``oe`` 406, ``me`` 108, ``not_a_text`` 66, ``other`` 32, ``osax`` 4, ``on`` 4, ``other_germanic`` 4, ``ohg`` 4, ``lat`` 3 and ``goth`` 2. 115 records are low confidence or ``other``. Three readings deserve a check by a person: ``A. D.`` (Böddeker's *Altenglische Dichtungen* of MS. Harley 2253) is ``me``, because the Harley lyrics are Middle English and nineteenth-century "altenglisch" means early Middle English; ``Trist.`` is ``on`` though the work mixes Old Norse and Middle English; ``Ps.`` (*An Early English Psalter*) is ``me``.
+The file holds two overrides: ``Chron. Abing.`` (the *Chronicon Monasterii de Abingdon*, which prints Old English charters, read ``lat`` by the rules) and ``Octo Vit. cap[it].`` (an Old English homily in Junius 24, read ``me`` from a mention), both ``oe``.
+
+On the real file the classifier gives ``oe`` 411, ``me`` 104, ``not_a_text`` 66, ``other`` 32, ``osax`` 4, ``on`` 4, ``other_germanic`` 4, ``ohg`` 4, ``lat`` 2 and ``goth`` 2. 114 records are low confidence or ``other``. Three readings deserve a check by a person: ``A. D.`` (Böddeker's *Altenglische Dichtungen* of MS. Harley 2253) is ``me``, because the Harley lyrics are Middle English and nineteenth-century "altenglisch" means early Middle English; ``Trist.`` is ``on`` though the work mixes Old Norse and Middle English; ``Ps.`` (*An Early English Psalter*) is ``me``.
 
 3. ``boslexicon abbreviations expand``
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-``boslexicon abbreviations expand ABBR`` prints, as JSON, the number of matches and, for each record the abbreviation names, its heading, spellings, unescaped text, the language of the cited work, the evidence, ``resolved_via`` and the confidence. It exits with status 1 and a message when nothing matches. ``--abbreviations-file`` and ``--languages-file`` override the two settings. The command is how a person checks a verdict before adding an override.
+``boslexicon abbreviations expand ABBR`` prints, as JSON, the number of matches and, for each record the abbreviation names, its heading, spellings, unescaped text, the language of the cited work, the evidence, ``resolved_via`` and the confidence. It exits with status 1 and a message on stderr when nothing matches. ``--abbreviations-file`` and ``--languages-file`` override the two settings. The command is how a person checks a verdict before adding an override.
 
 4. The rule for untagged examples
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -52,7 +54,7 @@ On the real file the classifier gives ``oe`` 406, ``me`` 108, ``not_a_text`` 66,
 
 - A language label outside square brackets: the plain runs keep the page's spelling.
 - Language labels only inside square brackets (``[Cf. O. H. Ger. …]``): the text outside the brackets converts and the bracketed text keeps its spelling.
-- Otherwise the last attribution decides. The plain runs keep the page's spelling when every record its abbreviation names is in a language other than Old English. One Old English reading of a shared spelling is enough to convert: ``Jul.`` names both the Exeter Book *Juliana* and the Middle English *Liflade of St. Juliana*. A reference work (``not_a_text``) and a work with no evidence (``other`` at low confidence) say nothing about the quotation and count as no attribution.
+- Otherwise the attribution at the end of the text decides: the last attribution, when nothing but further references (numbers, roman numerals, ``p.``, ``l.``, ``and``) and punctuation follows it. An attribution inside the text (``Hé cwæð Orm. 2718 and eft gód is hé.``) does not count. The plain runs keep the page's spelling when every record its abbreviation names is in a language other than Old English. One Old English reading of a shared spelling is enough to convert: ``Jul.`` names both the Exeter Book *Juliana* and the Middle English *Liflade of St. Juliana*. A reference work (``not_a_text``) and any verdict at low confidence say nothing about the quotation and count as no attribution.
 - No attribution: convert, as before.
 
 When an example converts, the abbreviations of its attributions keep their spelling: ``Gú. 275`` stays ``Gú.``, while the Old English before it converts.
@@ -83,6 +85,6 @@ Matching headings anywhere in the text, without a following reference, was rejec
 
 A language field added to the JSON by hand was rejected as the first step. It means 633 judgments before anything works, and the file is upstream data. The override file keeps the hand judgments to the records where the rules are wrong.
 
-Treating an attribution to a work of unknown language as non-Old English was rejected after the real-data check. ``Shrn.`` (Cockayne's *The Shrine*, which prints Old English texts) has no evidence either way, and the untagged examples citing it are Old English.
+Treating an attribution to a work of unknown language, or a low-confidence verdict, as non-Old English was rejected after the real-data check and review. ``Shrn.`` (Cockayne's *The Shrine*, which prints Old English texts) has no evidence either way, and ``Octo Vit. cap.`` is Middle English only through a mention; the untagged examples citing them are Old English.
 
 Leaving every untagged example unconverted was rejected. Most of them are Old English, and the review screen would show acutes beside the file's macrons.
