@@ -9,23 +9,16 @@ first.
 
 from __future__ import annotations
 
-import re
 from itertools import groupby
 from typing import TYPE_CHECKING
 
 from boslexicon.models.entry_ranking import RankedCandidate
-from boslexicon.services.folding import fold_text
+from boslexicon.services.folding import MIN_WORD_LENGTH, TAG_PATTERN, fold_text
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Sequence
 
     from boslexicon.models.bt_entry import BTEntry, BTInline, BTSense
-
-#: Words this short are too common to tell entries apart.
-MIN_WORD_LENGTH = 3
-
-#: Matches one ``<...>`` markup tag of the raw line.
-_TAG = re.compile(r"<[^>]*>")
 
 
 def word_set(text: str) -> frozenset[str]:
@@ -165,15 +158,15 @@ class EntryRanker:
             raw_line: The raw line of the data file.
 
         Returns:
-            One candidate per entry, highest score first; equal scores
-            keep the order of `entries`. An entry with no text scores
-            ``0.0``.
+            One candidate per entry, highest score first, each with its
+            position in `entries`; equal scores keep the order of `entries`.
+            An entry with no text scores ``0.0``.
 
         """
-        line_words = word_set(_TAG.sub(" ", raw_line))
+        line_words = word_set(TAG_PATTERN.sub(" ", raw_line))
         scored = [
-            RankedCandidate(entry.entry_id, self._score(entry, line_words))
-            for entry in entries
+            RankedCandidate(entry.entry_id, self._score(entry, line_words), index)
+            for index, entry in enumerate(entries)
         ]
         return tuple(sorted(scored, key=lambda candidate: -candidate.score))
 

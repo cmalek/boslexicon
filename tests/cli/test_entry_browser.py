@@ -63,3 +63,9 @@ def test_close_top_two_are_marked_on_both_and_not_on_the_third() -> None:
 
 def test_a_clear_margin_is_not_a_close_call() -> None:
     assert "close call" not in _browser(_view(0.80, 0.70)).title()
+
+
+def test_no_badge_or_close_call_when_nothing_matches_the_line() -> None:
+    title = _browser(_view(0.0, 0.0)).title()
+    assert "match" not in title
+    assert "close call" not in title

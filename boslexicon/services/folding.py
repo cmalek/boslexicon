@@ -12,6 +12,7 @@ nothing from :mod:`boslexicon.reconcile`, so that package can import it.
 
 from __future__ import annotations
 
+import re
 import unicodedata
 
 #: Folds ``ð``, ``Ð``, ``þ``, and ``Þ`` to one character, so the site is
@@ -27,6 +28,12 @@ ETH_THORN_FOLD = str.maketrans({"ð": "þ", "Ð": "þ", "þ": "þ", "Þ": "þ"})
 ASCII_KEY_FOLD = str.maketrans(
     {"æ": "ae", "þ": "th", "œ": "oe"} | dict.fromkeys("()[]?='")
 )
+
+#: Words shorter than this are too common to tell entries or passages apart.
+MIN_WORD_LENGTH = 3
+
+#: Matches one ``<...>`` markup tag of a raw line.
+TAG_PATTERN = re.compile(r"<[^>]*>")
 
 
 def fold_text(text: str) -> str:

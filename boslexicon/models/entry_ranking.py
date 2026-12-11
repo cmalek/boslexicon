@@ -8,6 +8,10 @@ from dataclasses import dataclass
 #: look at both entries.
 CLOSE_CALL_MARGIN = 0.05
 
+#: How many of the best-ranked candidates a close call concerns: the top
+#: two are compared, and the close-call mark goes on both.
+CLOSE_CALL_RANKS = 2
+
 
 @dataclass(frozen=True)
 class RankedCandidate:
@@ -18,6 +22,7 @@ class RankedCandidate:
         entry_id: The six-digit entry id.
         score: The share of the entry's words that also occur in the line,
             from ``0.0`` to ``1.0``.
+        index: The candidate's position in the list that was ranked.
 
     """
 
@@ -25,3 +30,5 @@ class RankedCandidate:
     entry_id: str
     #: Share of the entry's words found in the raw line.
     score: float
+    #: Position of the entry in the list given to the ranker.
+    index: int

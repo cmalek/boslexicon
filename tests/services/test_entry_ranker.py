@@ -137,3 +137,14 @@ def test_text_from_every_text_bearing_field_counts() -> None:
     ranker = EntryRanker()
     for entry in (grammar_only, nested, etymology_only, preface_only, headword_only):
         assert ranker.rank([entry], ROW)[0].score > 0.0, entry.entry_id
+
+
+def test_each_candidate_records_its_position_in_the_input() -> None:
+    ranked = EntryRanker().rank([_plain(), _addendum()], ROW)
+    assert [(c.entry_id, c.index) for c in ranked] == [("038770", 1), ("001897", 0)]
+
+
+def test_markup_tags_of_the_row_are_not_words() -> None:
+    table = BTEntry(entry_id="000012", headword="table")
+    row = "x@<TABLE><TR><TD>unrelated</TD></TR></TABLE>"
+    assert EntryRanker().rank([table], row)[0].score == 0.0

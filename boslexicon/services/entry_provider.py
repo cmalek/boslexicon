@@ -11,7 +11,7 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
-from boslexicon.models.entry_ranking import CLOSE_CALL_MARGIN
+from boslexicon.models.entry_ranking import CLOSE_CALL_MARGIN, CLOSE_CALL_RANKS
 from boslexicon.reconcile.fetch import resolve_cache_dir
 from boslexicon.reconcile.ledger import set_entry_ids
 from boslexicon.services.bracket_passage import BracketPassage
@@ -80,14 +80,15 @@ class EntryView:
         Whether the two best entries score almost the same.
 
         Returns:
-            ``True`` when there are two or more scores and the first two
-            differ by less than ``CLOSE_CALL_MARGIN``.
+            ``True`` when there are two or more scores, the best is above
+            zero, and the first two differ by less than
+            ``CLOSE_CALL_MARGIN`` (compared to six places).
 
         """
-        return (
-            len(self.scores) >= 2  # noqa: PLR2004
-            and self.scores[0] - self.scores[1] < CLOSE_CALL_MARGIN
-        )
+        if len(self.scores) < CLOSE_CALL_RANKS or self.scores[0] <= 0:
+            return False
+        # Round away float noise: 0.70 - 0.65 is 0.0499999... but is 0.05.
+        return round(self.scores[0] - self.scores[1], 6) < CLOSE_CALL_MARGIN
 
 
 class EntryProvider:
@@ -230,8 +231,7 @@ class EntryProvider:
 
         """
         ranked = self._ranker.rank(entries, failure.raw_line)
-        by_id = {entry.entry_id: entry for entry in entries}
-        ordered = tuple(by_id[candidate.entry_id] for candidate in ranked)
+        ordered = tuple(entries[candidate.index] for candidate in ranked)
         passage = self._passage.words(failure.raw_line, failure.offset, failure.flag)
         matches = tuple(
             self._matcher.match(entry, failure.query_words, passage_words=passage)

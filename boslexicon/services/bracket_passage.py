@@ -12,14 +12,10 @@ from __future__ import annotations
 import re
 from itertools import groupby
 
-from boslexicon.services.entry_ranker import MIN_WORD_LENGTH
-from boslexicon.services.folding import fold_text
+from boslexicon.services.folding import MIN_WORD_LENGTH, TAG_PATTERN, fold_text
 
 #: Characters taken on each side of the flag, as in the query window.
 WINDOW_CHARS = 60
-
-#: Matches one ``<...>`` markup tag of the raw line.
-_TAG = re.compile(r"<[^>]*>")
 
 #: Matches the letters at the start of a window, the end of a cut word.
 _LEADING_WORD = re.compile(r"^[^\W\d_]+")
@@ -60,9 +56,11 @@ class BracketPassage:
         start = self._open_bracket(before)
         if start is None:
             return ()
-        left = self._window(_TAG.sub(" ", before[start + 1 :]), nearest_last=True)
+        left = self._window(
+            TAG_PATTERN.sub(" ", before[start + 1 :]), nearest_last=True
+        )
         right = self._window(
-            _TAG.sub(" ", self._until_close(after)), nearest_last=False
+            TAG_PATTERN.sub(" ", self._until_close(after)), nearest_last=False
         )
         return self._distinct_words(f"{left} {right}")
 

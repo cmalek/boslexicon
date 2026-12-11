@@ -360,6 +360,21 @@ def test_close_call_needs_two_scores_less_than_the_margin_apart():
     assert not EntryView((), (), None).close_call
 
 
+def test_a_margin_of_exactly_five_points_is_not_a_close_call_despite_float_noise():
+    entry = BTEntry(entry_id="000001", headword="x")
+    match = SenseMatch(path=None, present=(), absent=())
+    # 0.70 - 0.65 is 0.04999999999999993 in floating point.
+    view = EntryView((entry, entry), (match, match), None, (0.70, 0.65))
+    assert not view.close_call
+
+
+def test_all_zero_scores_are_not_a_close_call():
+    entry = BTEntry(entry_id="000001", headword="x")
+    match = SenseMatch(path=None, present=(), absent=())
+    view = EntryView((entry, entry), (match, match), None, (0.0, 0.0))
+    assert not view.close_call
+
+
 def test_flag_in_an_etymology_bracket_is_matched_against_the_shown_entrys_etymology(
     tmp_path,
 ):

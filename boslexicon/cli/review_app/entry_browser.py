@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Protocol
 from rich.text import Text
 
 from boslexicon.cli.review_app.entry_pane import render_entry, render_no_entry
+from boslexicon.models.entry_ranking import CLOSE_CALL_RANKS
 
 if TYPE_CHECKING:
     from boslexicon.reconcile.ledger import Failure
@@ -25,10 +26,6 @@ ENTRY_URL = "https://bosworthtoller.com/{entry_id}"
 
 #: Marks the two best-scoring entries when their scores are almost equal.
 CLOSE_CALL_MARK = "close call"
-
-#: A badge needs at least this many candidates; the close-call mark goes on
-#: this many of the best ones.
-_TOP_TWO = 2
 
 #: Float noise allowed before flooring a score to a whole percent.
 _PERCENT_EPSILON = 1e-9
@@ -192,11 +189,13 @@ class EntryBrowser:
 
         """
         view = self._view
-        if view is None or self.count < _TOP_TWO or self._index >= len(view.scores):
+        if view is None or self.count < CLOSE_CALL_RANKS:
+            return ""
+        if self._index >= len(view.scores) or view.scores[0] <= 0:
             return ""
         percent = floor(view.scores[self._index] * 100 + _PERCENT_EPSILON)
         badge = f" · {percent}% match"
-        if view.close_call and self._index < _TOP_TWO:
+        if view.close_call and self._index < CLOSE_CALL_RANKS:
             badge += f" · {CLOSE_CALL_MARK}"
         return badge
 
