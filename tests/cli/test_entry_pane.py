@@ -384,3 +384,34 @@ def test_an_empty_inline_run_does_not_glue_its_neighbours():
     )
     plain = render_entry(entry, SenseMatch((0,), (), ())).plain
     assert "alpha beta" in plain
+
+
+def test_a_hyphenated_query_word_is_underlined_whole():
+    entry = BTEntry(
+        entry_id="000001",
+        headword="x",
+        senses=[BTSense(label="I.", definition=[BTInline(text="an ān-līpig man")])],
+    )
+    match = SenseMatch(path=(0,), present=("ān-līpig",), absent=())
+    assert _underlined(render_entry(entry, match)) == ["ān-līpig"]
+
+
+def test_a_part_of_a_hyphenated_word_is_underlined_alone():
+    entry = BTEntry(
+        entry_id="000001",
+        headword="x",
+        senses=[BTSense(label="I.", definition=[BTInline(text="ge-hende near")])],
+    )
+    match = SenseMatch(path=(0,), present=("hende",), absent=())
+    assert _underlined(render_entry(entry, match)) == ["hende"]
+
+
+def test_matcher_and_pane_agree_on_hyphenated_words():
+    entry = BTEntry(
+        entry_id="000001",
+        headword="x",
+        senses=[BTSense(label="I.", definition=[BTInline(text="ān-līpig, ge-hende")])],
+    )
+    match = SenseMatcher().match(entry, ["ān-līpig", "hende", "gehende"])
+    assert match.present == ("ān-līpig", "hende")
+    assert _underlined(render_entry(entry, match)) == ["ān-līpig", "hende"]

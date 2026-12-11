@@ -35,6 +35,40 @@ MIN_WORD_LENGTH = 3
 #: Matches one ``<...>`` markup tag of a raw line.
 TAG_PATTERN = re.compile(r"<[^>]*>")
 
+#: One letter with any combining marks (U+0300-U+036F) on it.
+_LETTER = r"(?:[^\W\d_][\u0300-\u036f]*)"
+
+#: The shared word rule: a run of letters, or letter runs joined by single
+#: hyphens (``ān-līpig``). A space, digit, punctuation mark, or a hyphen
+#: with no letter on both sides ends a word.
+WORD_PATTERN = re.compile(rf"{_LETTER}+(?:-{_LETTER}+)*")
+
+
+def word_forms(text: str) -> set[str]:
+    """
+    Collect the folded forms a query word may match in `text`.
+
+    The word rule is :data:`WORD_PATTERN`. A query word matches a word
+    whole (``ān-līpig`` matches ``ān-līpig``) or one hyphen-separated part
+    of it (``hende`` matches ``ge-hende``); it never matches across a space
+    (``gehende`` does not match ``ge hende``) or glues parts together
+    (``gehende`` does not match ``ge-hende``). The sense matcher and the
+    entry pane's underlining both use this rule.
+
+    Args:
+        text: Any text.
+
+    Returns:
+        The folded whole words and the folded parts of hyphenated words.
+
+    """
+    forms: set[str] = set()
+    for match in WORD_PATTERN.finditer(fold_text(text)):
+        word = match.group()
+        forms.add(word)
+        forms.update(word.split("-"))
+    return forms
+
 
 def fold_text(text: str) -> str:
     """

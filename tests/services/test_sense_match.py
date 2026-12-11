@@ -233,3 +233,16 @@ def test_common_words_are_not_counted_as_passage_words() -> None:
     # Without the stopwords the passage is alpha beta gamma: 2 of 3 hit.
     found = SenseMatcher().match(entry, ["q"], passage_words=passage)
     assert found.etymology == ("alpha", "beta")
+
+
+def test_a_hyphenated_query_word_matches_the_same_hyphenated_word() -> None:
+    entry = _entry(_sense("other"), _sense("ān-līpig man"))
+    match = SenseMatcher().match(entry, ["ān-līpig", "ge-hende"])
+    assert match.path == (1,)
+    assert match.present == ("ān-līpig",)
+    assert match.absent == ("ge-hende",)
+
+
+def test_a_hyphenated_query_word_does_not_match_its_parts_apart() -> None:
+    entry = _entry(_sense("ān and līpig"))
+    assert SenseMatcher().match(entry, ["ān-līpig"]).path is None

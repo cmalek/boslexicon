@@ -21,14 +21,14 @@ Layout
   example; every other sense shows its label, definition and an example
   count. ``expanded`` shows every sense in full.
 * Whole-word occurrences of the present query words are underlined under
-  :func:`~boslexicon.services.folding.fold_text`, so ``sȳ`` marks ``sý`` but
-  not the ``sy`` inside ``gesyne``.
+  :func:`~boslexicon.services.folding.fold_text` and the shared word rule
+  of :func:`~boslexicon.services.folding.word_forms`, so ``sȳ`` marks
+  ``sý`` but not the ``sy`` inside ``gesyne``, and ``ān-līpig`` is marked
+  whole.
 """
 
 from __future__ import annotations
 
-import unicodedata
-from itertools import groupby
 from typing import TYPE_CHECKING
 
 from rich.text import Text
@@ -40,7 +40,7 @@ from boslexicon.services.entry_provider import (
     PROBLEM_NOT_CACHED,
     PROBLEM_UNREADABLE,
 )
-from boslexicon.services.folding import fold_text
+from boslexicon.services.folding import WORD_PATTERN, fold_text
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -150,20 +150,6 @@ def _style_with(base: str, extra: str) -> str:
 
     """
     return f"{base} {extra}".strip()
-
-
-def _is_word_char(char: str) -> bool:
-    """
-    Tell whether `char` is part of a word: a letter or a combining mark.
-
-    Args:
-        char: One character.
-
-    Returns:
-        ``True`` for a letter or a combining mark.
-
-    """
-    return char.isalpha() or unicodedata.combining(char) > 0
 
 
 class _EntryRenderer:
@@ -411,10 +397,12 @@ class _EntryRenderer:
         """
         Append `run`, underlining whole-word occurrences of the query words.
 
-        Letter runs are folded one at a time, so the spans always line up
-        with the characters of `run` however folding changes lengths. A
-        combining mark belongs to its letter's run, so a decomposed (NFD)
-        word is one word, as the sense matcher sees it.
+        Words follow the shared rule of
+        :func:`~boslexicon.services.folding.word_forms`, as the sense
+        matcher does: a whole word (hyphenated ones included) is underlined
+        when it is marked, otherwise each marked hyphen-separated part is.
+        Words are folded one at a time, so the spans always line up with
+        the characters of `run`; combining marks belong to their letter.
 
         Args:
             run: The text to append.
@@ -425,13 +413,24 @@ class _EntryRenderer:
         """
         marked = self.words if words is None else words
         plain: list[str] = []
-        for is_letters, chars in groupby(run, key=_is_word_char):
-            piece = "".join(chars)
-            if is_letters and fold_text(piece) in marked:
+        cursor = 0
+        for match in WORD_PATTERN.finditer(run):
+            plain.append(run[cursor : match.start()])
+            cursor = match.end()
+            word = match.group()
+            if fold_text(word) in marked:
                 self._flush(plain, style)
-                self.text.append(piece, style=_style_with(style, QUERY_STYLE))
-            else:
-                plain.append(piece)
+                self.text.append(word, style=_style_with(style, QUERY_STYLE))
+                continue
+            for index, part in enumerate(word.split("-")):
+                if index:
+                    plain.append("-")
+                if fold_text(part) in marked:
+                    self._flush(plain, style)
+                    self.text.append(part, style=_style_with(style, QUERY_STYLE))
+                else:
+                    plain.append(part)
+        plain.append(run[cursor:])
         self._flush(plain, style)
 
     def _flush(self, plain: list[str], style: str) -> None:

@@ -8,10 +8,9 @@ words. This module finds that sense by whole-word matching folded text.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from itertools import groupby
 from typing import TYPE_CHECKING
 
-from boslexicon.services.folding import fold_text
+from boslexicon.services.folding import fold_text, word_forms
 
 if TYPE_CHECKING:
     from collections.abc import Iterator, Sequence
@@ -103,8 +102,10 @@ class SenseMatcher:
     A sense's own text is its definition, its examples (original and
     translation) and its trailing text, every inline kind included (the
     entry ranker, by contrast, leaves linked and reference runs out); child
-    senses are separate candidates. Words match whole letter runs of
-    folded text, never parts of a word and never across a hyphen or space.
+    senses are separate candidates. Words match under the shared rule of
+    :func:`~boslexicon.services.folding.word_forms`: a whole word, or one
+    hyphen-separated part of it, never part of a letter run and never
+    across a space.
 
     When the flag sits in a ``[`` ... ``]`` passage (the data file's
     etymology convention) and no sense holds a query word, the entry's
@@ -142,7 +143,7 @@ class SenseMatcher:
         best_score = 0
         seen: set[str] = set()
         for path, sense in self._walk(entry.senses, ()):
-            runs = self._letter_runs(self._own_text(sense))
+            runs = word_forms(self._own_text(sense))
             hits = {word for word in folded.values() if word in runs}
             seen |= hits
             if len(hits) > best_score:
@@ -177,7 +178,7 @@ class SenseMatcher:
         words = tuple(word for word in passage_words if fold_text(word) not in ignored)
         if entry.etymology is None or len(words) < MIN_PASSAGE_HITS:
             return ()
-        runs = self._letter_runs(fold_text(entry.etymology.text))
+        runs = word_forms(entry.etymology.text)
         hits = tuple(word for word in words if fold_text(word) in runs)
         enough = len(hits) >= MIN_PASSAGE_HITS and 2 * len(hits) >= len(words)
         return hits if enough else ()
@@ -219,22 +220,3 @@ class SenseMatcher:
                 parts.append(example.translation)
         parts.extend(inline.text for inline in sense.trailing)
         return fold_text(" ".join(parts))
-
-    @staticmethod
-    def _letter_runs(text: str) -> set[str]:
-        """
-        Split `text` into maximal runs of ``str.isalpha`` characters.
-
-        Args:
-            text: Folded text.
-
-        Returns:
-            The distinct runs; a space, hyphen, digit or punctuation mark
-            ends a run.
-
-        """
-        return {
-            "".join(run)
-            for is_letter, run in groupby(text, key=str.isalpha)
-            if is_letter
-        }
