@@ -1008,3 +1008,30 @@ def test_crash_with_a_finished_run_hides_the_stale_row_until_resolve_drops_it(
     run = ledger._load_run(tmp_path)
     assert run is not None
     assert run.repairs == ()
+
+
+@pytest.mark.parametrize("bad_offset", [5, 99999, -3])
+def test_a_row_whose_offset_is_not_on_its_flag_is_hidden(
+    tmp_path: Path, bad_offset: int
+) -> None:
+    a, b = _line("alpha", [700]), _line("beta", [700])
+    session = _session(tmp_path, [a, b], [_row(a, bad_offset), _row(b, 700)])
+    step = session.current
+    assert step is not None
+    assert [f.raw_line for f in step.failures] == [b]
+    assert session.remaining == 1
+    session.skip()
+    assert session.current is None
+    assert session.skipped == 1
+
+
+def test_a_bad_row_beside_a_good_one_on_the_same_line_is_hidden(
+    tmp_path: Path,
+) -> None:
+    a = _line("alpha", [700])
+    session = _session(tmp_path, [a], [_row(a, 700), _row(a, 99999)])
+    step = session.current
+    assert step is not None
+    assert [f.offset for f in step.failures] == [700]
+    assert step.window.offsets == (700,)
+    assert session.remaining == 1

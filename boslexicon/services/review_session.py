@@ -364,8 +364,9 @@ class ReviewSession:
     does one cheap ``stat`` per file and re-reads only a file whose signature
     changed, so edits made elsewhere, including by the save path, show up.
 
-    A row whose raw line is not in the data file exactly once is never
-    offered, counted by ``remaining`` or skipped. That is what a crash
+    A row whose raw line is not in the data file exactly once, or whose
+    offset does not point at the flag, is never offered, counted by
+    ``remaining`` or skipped. That is what a crash
     between the data-file write and the ledger write leaves behind; the
     next ``resolve`` run repairs those rows.
 
@@ -465,7 +466,9 @@ class ReviewSession:
         """
         rows = self._ledger.rows()
         present = self._lines.unique({row.raw_line for row in rows})
-        origins = {row.origin for row in rows if row.raw_line in present}
+        origins = {
+            row.origin for row in rows if row.raw_line in present and self._on_flag(row)
+        }
         return len(self._skipped_origins() & origins)
 
     @property
@@ -483,7 +486,7 @@ class ReviewSession:
             return None
         line = self._choose_line(live)
         saved = self._line_saved if line == self._cursor_line else 0
-        line_rows = [row for row in rows if row.raw_line == line]
+        line_rows = [row for row in rows if row.raw_line == line and self._on_flag(row)]
         windows = self._planner.plan(line, [row.offset for row in line_rows], self.flag)
         index = self._first_live_window(windows, line_rows)
         window = (
@@ -668,15 +671,37 @@ class ReviewSession:
             rows: Ledger rows of the flag, in ledger order.
 
         Returns:
-            The rows whose origin is not skipped and whose raw line is in
-            the data file exactly once.
+            The rows whose origin is not skipped, whose raw line is in
+            the data file exactly once, and whose offset is on the flag.
 
         """
         skipped = self._skipped_origins()
         present = self._lines.unique({row.raw_line for row in rows})
         return [
-            row for row in rows if row.origin not in skipped and row.raw_line in present
+            row
+            for row in rows
+            if row.origin not in skipped
+            and row.raw_line in present
+            and self._on_flag(row)
         ]
+
+    def _on_flag(self, row: Failure) -> bool:
+        """
+        Tell whether a row's offset points at the flag in its raw line.
+
+        A malformed ledger row (offset off the line, or not on the flag)
+        cannot be windowed or saved, so it is hidden like a row whose line
+        left the file, rather than raised into the screen.
+
+        Args:
+            row: A ledger row of the flag.
+
+        Returns:
+            ``True`` when ``raw_line[offset:]`` starts with the flag.
+
+        """
+        offset = row.offset
+        return offset >= 0 and row.raw_line.startswith(self.flag, offset)
 
     def _choose_line(self, live: Sequence[Failure]) -> str:
         """
