@@ -14,7 +14,7 @@ import pytest
 from rich.style import Style
 
 from boslexicon.cli.review_app.entry_pane import render_entry, render_no_entry
-from boslexicon.models.bt_entry import BTEntry, BTInline, BTSense
+from boslexicon.models.bt_entry import BTEntry, BTEtymology, BTInline, BTSense
 from boslexicon.services.bt_parser import BTEntryParser
 from boslexicon.services.entry_provider import PROBLEMS
 from boslexicon.services.sense_match import SenseMatch, SenseMatcher
@@ -83,6 +83,45 @@ def test_absent_banner_lists_unmatched_query_with_its_words(gehende):
     assert "sȳ: absent" in plain
     assert "þonne: absent" in plain
     assert "▶" not in plain
+
+
+def _bracketed_entry() -> BTEntry:
+    return BTEntry(
+        entry_id="000001",
+        headword="ān-līpig",
+        senses=[BTSense(label="I.", definition=[BTInline(text="single")])],
+        etymology=BTEtymology(text="Orm. ainlepi; A.R. onlepi, elpi"),
+    )
+
+
+def test_etymology_match_replaces_the_no_sense_banner():
+    match = SenseMatch(
+        path=None,
+        present=(),
+        absent=("munecas",),
+        etymology=("Orm", "ainlepi"),
+    )
+    plain = render_entry(_bracketed_entry(), match).plain
+    assert "bracketed passage found in the etymology" in plain
+    assert "no sense holds a query word" not in plain
+    assert "munecas: absent" not in plain
+
+
+def test_etymology_match_underlines_the_passage_words_in_the_etymology():
+    match = SenseMatch(
+        path=None,
+        present=(),
+        absent=("munecas",),
+        etymology=("Orm", "ainlepi"),
+    )
+    assert _underlined(render_entry(_bracketed_entry(), match)) == ["Orm", "ainlepi"]
+
+
+def test_without_an_etymology_match_the_banner_is_unchanged():
+    match = SenseMatch(path=None, present=(), absent=("munecas",))
+    plain = render_entry(_bracketed_entry(), match).plain
+    assert "no sense holds a query word" in plain
+    assert "bracketed passage" not in plain
 
 
 def test_query_words_are_underlined_across_acute_and_macron(gehende):

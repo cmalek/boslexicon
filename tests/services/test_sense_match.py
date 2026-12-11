@@ -4,7 +4,13 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from boslexicon.models.bt_entry import BTEntry, BTExample, BTInline, BTSense
+from boslexicon.models.bt_entry import (
+    BTEntry,
+    BTEtymology,
+    BTExample,
+    BTInline,
+    BTSense,
+)
 from boslexicon.services.bt_parser import BTEntryParser
 from boslexicon.services.sense_match import SenseMatch, SenseMatcher
 
@@ -96,3 +102,62 @@ def test_present_and_absent_keep_the_words_as_given() -> None:
     match = SenseMatcher().match(entry, ["ðonne", "nope"])
     assert match.present == ("ðonne",)
     assert match.absent == ("nope",)
+
+
+# Bracketed flags: look in the etymology ------------------------------------
+
+
+def _with_etymology(text: str, *senses: BTSense) -> BTEntry:
+    return BTEntry(
+        entry_id="000001",
+        headword="x",
+        senses=list(senses),
+        etymology=BTEtymology(text=text),
+    )
+
+
+PASSAGE = ("Orm", "ainlepi", "onlepi", "elpi")
+ETYMOLOGY = "Orm. ainlepi; A.R. onlepi, elpi: Laym. anlæpi"
+
+
+def test_bracketed_passage_is_found_in_the_etymology_when_no_sense_matches() -> None:
+    entry = _with_etymology(ETYMOLOGY, _sense("single sole"))
+    match = SenseMatcher().match(entry, ["munecas"], passage_words=PASSAGE)
+    assert match.path is None
+    assert match.etymology == PASSAGE
+
+
+def test_etymology_words_keep_the_spelling_of_the_passage() -> None:
+    entry = _with_etymology("orm ainlepi onlepi elpi", _sense("zzz"))
+    match = SenseMatcher().match(entry, ["munecas"], passage_words=PASSAGE)
+    assert match.etymology == PASSAGE
+
+
+def test_a_sense_that_matches_keeps_the_etymology_out_of_it() -> None:
+    entry = _with_etymology(ETYMOLOGY, _sense("munecas"))
+    match = SenseMatcher().match(entry, ["munecas"], passage_words=PASSAGE)
+    assert match.path == (0,)
+    assert match.etymology == ()
+
+
+def test_without_a_bracket_the_etymology_is_not_searched() -> None:
+    entry = _with_etymology(ETYMOLOGY, _sense("zzz"))
+    assert SenseMatcher().match(entry, ["munecas"]).etymology == ()
+
+
+def test_an_entry_without_etymology_has_no_etymology_match() -> None:
+    entry = _entry(_sense("zzz"))
+    match = SenseMatcher().match(entry, ["munecas"], passage_words=PASSAGE)
+    assert match.etymology == ()
+
+
+def test_the_etymology_must_hold_at_least_half_of_the_passage_words() -> None:
+    entry = _with_etymology("Orm. ainlepi", _sense("zzz"))
+    matcher = SenseMatcher()
+    assert matcher.match(entry, ["q"], passage_words=PASSAGE).etymology == (
+        "Orm",
+        "ainlepi",
+    )
+    assert (
+        matcher.match(entry, ["q"], passage_words=(*PASSAGE, "extra")).etymology == ()
+    )

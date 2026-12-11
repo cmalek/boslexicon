@@ -358,3 +358,42 @@ def test_close_call_needs_two_scores_less_than_the_margin_apart():
     assert not EntryView(two, (match, match), None, (0.50, 0.40)).close_call
     assert not EntryView((entry,), (match,), None, (0.5,)).close_call
     assert not EntryView((), (), None).close_call
+
+
+def test_flag_in_an_etymology_bracket_is_matched_against_the_shown_entrys_etymology(
+    tmp_path,
+):
+    provider = _ranked_provider(tmp_path)
+    line = ANLIPIG_LINE.replace("UNCERTAIN ainlepi", "[UNCERTAIN]ainlepi")
+    row = Failure(
+        raw_line=line,
+        offset=line.index(FLAG),
+        flag=FLAG,
+        reason="anchor",
+        # Words from outside the bracket, which no sense of either entry holds.
+        query_words=("ǣnlȳpige", "munecas"),
+        field="examples",
+        passage=None,
+        entry_ids=("001897", "038770"),
+    )
+    view = provider.for_row(row)
+    assert view.entries[0].entry_id == "038770"
+    assert view.matches[0].path is None
+    assert view.matches[0].etymology == ("Orm", "ainlepi", "onlepi", "elpi")
+    assert view.matches[1].etymology == ()
+
+
+def test_flag_outside_any_bracket_is_not_matched_against_the_etymology(tmp_path):
+    provider = _ranked_provider(tmp_path)
+    line = "anlipig@" + ANLIPIG_LINE.split("@")[1].replace("[", "(").replace("]", ")")
+    row = Failure(
+        raw_line=line,
+        offset=line.index(FLAG),
+        flag=FLAG,
+        reason="anchor",
+        query_words=("ǣnlȳpige", "munecas"),
+        field="examples",
+        passage=None,
+        entry_ids=("038770",),
+    )
+    assert provider.for_row(row).matches[0].etymology == ()

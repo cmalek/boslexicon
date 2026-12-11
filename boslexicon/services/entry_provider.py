@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING
 from boslexicon.models.entry_ranking import CLOSE_CALL_MARGIN
 from boslexicon.reconcile.fetch import resolve_cache_dir
 from boslexicon.reconcile.ledger import set_entry_ids
+from boslexicon.services.bracket_passage import BracketPassage
 from boslexicon.services.bt_parser import BTParseError
 from boslexicon.services.entry_ranker import EntryRanker
 from boslexicon.services.sense_match import SenseMatcher
@@ -135,6 +136,8 @@ class EntryProvider:
         self._state_dir = state_dir
         #: Scores each entry against a row's query words.
         self._matcher = SenseMatcher()
+        #: Reads the bracketed passage around a row's flag.
+        self._passage = BracketPassage()
         #: Orders a row's entries by overlap with its raw line.
         self._ranker = ranker or EntryRanker()
 
@@ -229,8 +232,10 @@ class EntryProvider:
         ranked = self._ranker.rank(entries, failure.raw_line)
         by_id = {entry.entry_id: entry for entry in entries}
         ordered = tuple(by_id[candidate.entry_id] for candidate in ranked)
+        passage = self._passage.words(failure.raw_line, failure.offset, failure.flag)
         matches = tuple(
-            self._matcher.match(entry, failure.query_words) for entry in ordered
+            self._matcher.match(entry, failure.query_words, passage_words=passage)
+            for entry in ordered
         )
         scores = tuple(candidate.score for candidate in ranked)
         return EntryView(ordered, matches, None, scores)

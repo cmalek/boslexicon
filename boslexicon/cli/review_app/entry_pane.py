@@ -13,7 +13,9 @@ Layout
 * A header line (headword, category chips), then the grammar box and the
   preface when the page has them.
 * A banner naming every query word that no sense holds (or that no sense
-  matched at all).
+  matched at all). When the flag sits in a bracketed passage and the
+  etymology holds it, the banner says so instead, and the passage's words
+  are underlined in the etymology.
 * The sense tree, indented by depth with each printed label verbatim. The
   matched sense is marked with ``▶`` and shows its definition and every
   example; every other sense shows its label, definition and an example
@@ -62,6 +64,9 @@ BANNER_STYLE = "bold red"
 
 #: Style of the banner entries for query words some sense holds.
 FOUND_STYLE = "green"
+
+#: Banner shown when the etymology holds the bracketed passage of the flag.
+ETYMOLOGY_BANNER = "bracketed passage found in the etymology"
 
 #: Marker that leads the matched sense's label line.
 MATCH_MARKER = "▶"
@@ -164,6 +169,8 @@ class _EntryRenderer:
         self.expanded = expanded
         #: Folded query words that are underlined where they occur.
         self.words = {fold_text(word) for word in match.present}
+        #: Folded bracketed-passage words underlined in the etymology.
+        self.etymology_words = self.words | {fold_text(w) for w in match.etymology}
         #: The text under construction.
         self.text = Text(no_wrap=False)
 
@@ -219,6 +226,9 @@ class _EntryRenderer:
         Nothing is added when every query word is held by some sense.
         """
         if self.match.path is not None and not self.match.absent:
+            return
+        if self.match.path is None and self.match.etymology:
+            self.text.append(ETYMOLOGY_BANNER + "\n", style=FOUND_STYLE)
             return
         if self.match.path is None:
             self.text.append("no sense holds a query word\n", style=BANNER_STYLE)
@@ -317,7 +327,11 @@ class _EntryRenderer:
         """Append the etymology section when the page has one."""
         if self.entry.etymology:
             self.text.append("Etymology: ", style=LABEL_STYLE)
-            self._words(self.entry.etymology.text, INLINE_STYLES["etymology"])
+            self._words(
+                self.entry.etymology.text,
+                INLINE_STYLES["etymology"],
+                self.etymology_words,
+            )
             self.text.append("\n")
 
     def _inlines(self, inlines: Sequence[BTInline]) -> None:
@@ -333,7 +347,7 @@ class _EntryRenderer:
                 self.text.append(" ")
             self._words(inline.text, INLINE_STYLES[inline.kind])
 
-    def _words(self, run: str, style: str) -> None:
+    def _words(self, run: str, style: str, words: set[str] | None = None) -> None:
         """
         Append `run`, underlining whole-word occurrences of the query words.
 
@@ -343,12 +357,15 @@ class _EntryRenderer:
         Args:
             run: The text to append.
             style: The base style of the text.
+            words: The folded words to underline; the query words when
+                omitted.
 
         """
+        marked = self.words if words is None else words
         plain: list[str] = []
         for is_letters, chars in groupby(run, key=str.isalpha):
             piece = "".join(chars)
-            if is_letters and fold_text(piece) in self.words:
+            if is_letters and fold_text(piece) in marked:
                 self._flush(plain, style)
                 self.text.append(piece, style=_style_with(style, QUERY_STYLE))
             else:

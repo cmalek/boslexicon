@@ -30,6 +30,10 @@ class SenseMatch:
             query word.
         present: The query words, as given, that some sense holds.
         absent: The query words, as given, that no sense holds.
+        etymology: The bracketed-passage words, as given, that the entry's
+            etymology holds. Set only when no sense holds a query word and
+            at least half of the passage words occur in the etymology;
+            otherwise empty.
 
     """
 
@@ -39,6 +43,8 @@ class SenseMatch:
     present: tuple[str, ...]
     #: Query words that occur in no sense of the entry.
     absent: tuple[str, ...]
+    #: Words of the bracketed passage around the flag that the etymology holds.
+    etymology: tuple[str, ...] = ()
 
 
 class SenseMatcher:
@@ -49,9 +55,19 @@ class SenseMatcher:
     translation) and its trailing text; child senses are separate
     candidates. Words match whole letter runs of folded text, never parts
     of a word and never across a hyphen or space.
+
+    When the flag sits in a ``[`` ... ``]`` passage (the data file's
+    etymology convention) and no sense holds a query word, the entry's
+    etymology is searched for the passage's words before giving up.
     """
 
-    def match(self, entry: BTEntry, query_words: Sequence[str]) -> SenseMatch:
+    def match(
+        self,
+        entry: BTEntry,
+        query_words: Sequence[str],
+        *,
+        passage_words: Sequence[str] = (),
+    ) -> SenseMatch:
         """
         Match `query_words` against every sense of `entry`.
 
@@ -59,10 +75,15 @@ class SenseMatcher:
             entry: The parsed entry page.
             query_words: The words to look for, in any spelling.
 
+        Keyword Args:
+            passage_words: The words of the bracketed passage around the
+                flag, empty when the flag is in no bracket.
+
         Returns:
             The best sense path (ties go to page order, parent before
             children) and the query words split by whether any sense holds
-            them.
+            them. When no sense holds a query word, ``etymology`` names the
+            `passage_words` found in the entry's etymology.
 
         """
         folded = {word: fold_text(word) for word in query_words}
@@ -79,7 +100,31 @@ class SenseMatcher:
             path=best_path,
             present=tuple(w for w in query_words if folded[w] in seen),
             absent=tuple(w for w in query_words if folded[w] not in seen),
+            etymology=(
+                self._etymology_hits(entry, passage_words) if best_path is None else ()
+            ),
         )
+
+    def _etymology_hits(
+        self, entry: BTEntry, passage_words: Sequence[str]
+    ) -> tuple[str, ...]:
+        """
+        Find the passage words the entry's etymology holds.
+
+        Args:
+            entry: The parsed entry page.
+            passage_words: The words of the bracketed passage.
+
+        Returns:
+            The passage words found, or nothing when the entry has no
+            etymology or fewer than half of the words are found.
+
+        """
+        if entry.etymology is None or not passage_words:
+            return ()
+        runs = self._letter_runs(fold_text(entry.etymology.text))
+        hits = tuple(word for word in passage_words if fold_text(word) in runs)
+        return hits if hits and 2 * len(hits) >= len(passage_words) else ()
 
     def _walk(
         self, senses: Sequence[BTSense], prefix: tuple[int, ...]
