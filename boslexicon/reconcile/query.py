@@ -9,6 +9,7 @@ for the decision this implements.
 """
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from typing import Iterable, Literal
 
@@ -55,6 +56,18 @@ _MACRON_TO_ACUTE: dict[str, str] = {
     "ǣ": "ǽ",
     "Ǣ": "Ǽ",
 }
+
+#: A long diphthong in macron spelling: ``ēa``, ``ēo``, ``īo`` or ``īe``, in any
+#: mix of cases.
+_MACRON_DIPHTHONG = re.compile("[ēĒ][aAoO]|[īĪ][oOeE]")
+
+#: The first vowel of a macron diphthong without its macron.
+_DIPHTHONG_FIRST = str.maketrans({"ē": "e", "Ē": "E", "ī": "i", "Ī": "I"})
+
+#: The second vowel of a diphthong with the acute the site puts on it.
+_DIPHTHONG_SECOND = str.maketrans(
+    {"a": "á", "A": "Á", "o": "ó", "O": "Ó", "e": "é", "E": "É"}
+)
 
 _MARKED_CHARS = _SPECIAL_CHARS | frozenset(_MACRON_TO_BASE)
 
@@ -157,20 +170,40 @@ def is_marked(word: str, keys: Iterable[str]) -> bool:
     return False
 
 
+def _diphthong_to_site(match: re.Match[str]) -> str:
+    """
+    Spell one macron diphthong the way the site does.
+
+    Args:
+        match: A match of :data:`_MACRON_DIPHTHONG`.
+
+    Returns:
+        The diphthong with an unmarked first vowel and an acute second vowel.
+
+    """
+    pair = match.group()
+    return pair[0].translate(_DIPHTHONG_FIRST) + pair[1].translate(_DIPHTHONG_SECOND)
+
+
 def to_acute(word: str) -> str:
     """
     Convert macron vowels in `word` to acutes, for the outbound query only.
 
-    ``ð`` and ``þ`` are left exactly as they are.
+    The site marks a long diphthong on its second vowel, so ``ēa``, ``ēo``,
+    ``īo`` and ``īe`` become ``eá``, ``eó``, ``ió`` and ``ié``. Every other
+    macron vowel takes the acute where it stands. ``ð`` and ``þ`` are left
+    exactly as they are.
 
     Args:
         word: A surface word as it stands in the raw line.
 
     Returns:
-        `word` with every macron vowel replaced by its acute equivalent.
+        `word` with each long diphthong spelled as the site spells it and
+        every other macron vowel replaced by its acute equivalent.
 
     """
-    return "".join(_MACRON_TO_ACUTE.get(ch, ch) for ch in word)
+    site = _MACRON_DIPHTHONG.sub(_diphthong_to_site, word)
+    return "".join(_MACRON_TO_ACUTE.get(ch, ch) for ch in site)
 
 
 def select_field(line: str, flag_at: int) -> FieldName:

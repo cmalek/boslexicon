@@ -122,6 +122,34 @@ class TestToAcute:
     def test_macron_ash_converts(self):
         assert to_acute("ǣc") == "ǽc"
 
+    @pytest.mark.parametrize(
+        ("macron", "site"),
+        [
+            ("hēafod", "heáfod"),
+            ("hīo", "hió"),
+            ("sēon", "seón"),
+            ("hīe", "hié"),
+            ("Ēadgar", "Eádgar"),
+            ("Īo", "Ió"),
+            ("ĒAC", "EÁC"),
+            ("ēO", "eÓ"),
+        ],
+    )
+    def test_long_diphthongs_take_the_acute_on_the_second_vowel(
+        self, macron, site
+    ):
+        # The site writes eá, ió, eó and ié, not éa, íó, éo and íe.
+        assert to_acute(macron) == site
+
+    def test_other_macron_vowels_still_take_the_acute_where_they_stand(self):
+        assert to_acute("ēce") == "éce"
+        assert to_acute("cwīðan") == "cwíðan"
+        assert to_acute("ān-līpig") == "án-lípig"
+        assert to_acute("hēr") == "hér"
+
+    def test_a_site_diphthong_spelling_is_unchanged(self):
+        assert to_acute("heáfod") == "heáfod"
+
 
 class TestSelectField:
     """``examples`` unless a ``<B>`` sits between the nearest ``:--`` and the flag."""
@@ -166,6 +194,14 @@ class TestChooseQuery:
         # þunresdæg has no macron, so it is sent unchanged; mōna's macron
         # becomes an acute.
         assert set(query.acute_words) == {"þunresdæg", "móna"}
+
+    def test_long_diphthongs_are_sent_in_the_sites_spelling(self):
+        line = "hēafod ēadig UNCERTAIN bar"
+        query = choose_query(line, line.index("UNCERTAIN"), KEYS)
+
+        assert query is not None
+        assert set(query.words) == {"hēafod", "ēadig"}
+        assert set(query.acute_words) == {"heáfod", "eádig"}
 
     def test_one_marked_word_pairs_with_longest_other_word(self):
         # "þing" is the only marked word. It must be kept and paired with

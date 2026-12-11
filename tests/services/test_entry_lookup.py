@@ -129,6 +129,20 @@ def test_find_sends_the_query_with_acutes_and_accepts_the_key(tmp_path: Path) ->
     assert transport.calls[0] == ("POST", search_url(["fǽðme"], "headword"))
 
 
+def test_find_sends_a_long_diphthong_in_the_sites_spelling(tmp_path: Path) -> None:
+    # The site spells ēa as eá, ēo as eó, īo as ió and īe as ié.
+    transport = _Transport([48274], text="body text", orthographic="ge-hende")
+    for word, sent in [
+        ("hēafod", "heáfod"),
+        ("sēon", "seón"),
+        ("hīo", "hió"),
+        ("hīe", "hié"),
+        ("ān-līpig", "án-lípig"),
+    ]:
+        _lookup(tmp_path, transport).find(word)
+        assert ("POST", search_url([sent], "headword")) in transport.calls
+
+
 def test_find_returns_every_matching_page_in_site_order(tmp_path: Path) -> None:
     transport = _Transport([465, 48274], pages={"000465": _renamed_page("ge-hende")})
     assert _lookup(tmp_path, transport).find("gehende") == ["000465", "048274"]
