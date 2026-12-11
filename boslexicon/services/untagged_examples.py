@@ -63,10 +63,11 @@ class UntaggedExampleRule:
 
         Returns:
             ``keep`` for a foreign-language label outside square brackets or
-            a last attribution whose every possible work is not Old English
-            (a reference work or a work of unknown language counts as no
-            attribution; one Old English reading of a shared spelling such as
-            ``Jul.`` is enough to convert); ``outside_brackets`` when every
+            an attribution at the end of the text whose every possible work
+            is not Old English (a reference work, or a verdict of low
+            confidence, counts as no attribution; one Old English reading of
+            a shared spelling such as ``Jul.`` is enough to convert);
+            ``outside_brackets`` when every
             label is inside square brackets; ``convert`` otherwise, including
             when there is no attribution.
 
@@ -82,16 +83,21 @@ class UntaggedExampleRule:
             return UntaggedDecision(
                 treatment=UntaggedTreatment.KEEP, reason=f"language label {names}"
             )
-        attributions = self._index.find_attributions(text)
-        if not attributions:
+        last = self._index.find_attribution(text)
+        if last is None:
             return UntaggedDecision(
                 treatment=UntaggedTreatment.CONVERT, reason="no attribution"
             )
-        last = attributions[-1]
-        works = self._index.lookup(text[last.start : last.end])
+        spelled = text[last.start : last.end]
+        works = self._index.lookup(spelled)
         languages = [self._unresolved_or(work) for work in works]
-        named = ", ".join(sorted({language.value for language in languages}))
-        reason = f"attributed to {last.abbreviation.heading} ({named})"
+        named = ", ".join(
+            sorted(
+                f"{w.heading}: {self._classifier.verdict(w).language.value}"
+                for w in works
+            )
+        )
+        reason = f"attributed to {spelled} ({named})"
         treatment = (
             UntaggedTreatment.CONVERT
             if any(language in _NOT_AGAINST for language in languages)
@@ -107,13 +113,13 @@ class UntaggedExampleRule:
             work: A record the attribution's abbreviation names.
 
         Returns:
-            Its language, or ``not_a_text`` when the classifier found no
-            evidence (``other`` at low confidence), which says nothing about
-            the quotation.
+            Its language, or ``not_a_text`` when the verdict is low
+            confidence (no evidence, or only a fallback such as a mention),
+            which says nothing about the quotation.
 
         """
         verdict = self._classifier.verdict(work)
-        if verdict.language is SourceLanguage.OTHER and verdict.confidence == "low":
+        if verdict.confidence == "low":
             return SourceLanguage.NOT_A_TEXT
         return verdict.language
 

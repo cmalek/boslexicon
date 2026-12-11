@@ -26,6 +26,11 @@ RECORDS = [
     ("Tynd.", "Tyndal's translation of the Gospels."),
     ("Jul.", "The Liflade of St. Juliana, E.E.T.S."),
     ("Jul.", "The legend of St. Juliana, in Codex Exoniensis, p. 242."),
+    ("H. R.", "Legends of the Holy Rood, edited by R. Morris, E.E.T.S., No. 46."),
+    ("O. E. Homl.", "Old English Homilies, edited by R. Morris, E.E.T.S."),
+    ("Octo Vit. cap.", "A homily De octo vitiis, printed in O. E. Homl. i. 296."),
+    ("Chron. Abing.", "Chronicon Monasterii de Abingdon, edited by J. Stevenson."),
+    ("A. D.", "Altenglische Dichtungen der MS. Harl. 2253, von K. Böddeker."),
 ]
 
 
@@ -96,6 +101,52 @@ class TestDecide:
         text = "In connexion. [Cf. O. H. Ger. heim-bringa] :-- Ne hí ne béoþ"
         decision = rule.decide(text)
         assert decision.treatment is UntaggedTreatment.OUTSIDE_BRACKETS
+
+
+class TestFixRound1:
+    def test_holy_rood_is_old_english(self, rule: UntaggedExampleRule) -> None:
+        decision = rule.decide("Hit wæs gedón máre. H. R. 11, 20.")
+        assert decision.treatment is UntaggedTreatment.CONVERT
+
+    def test_low_confidence_other_language_is_unresolved(
+        self, rule: UntaggedExampleRule
+    ) -> None:
+        # Octo Vit. is Middle English only by a mention: low confidence.
+        decision = rule.decide("Ne bið hé gesǽlig. Octo Vit. cap. 3.")
+        assert decision.treatment is UntaggedTreatment.CONVERT
+
+    def test_override_decides(self, tmp_path: Path) -> None:
+        path = tmp_path / "abbreviations.json"
+        path.write_text(
+            json.dumps(
+                [{"heading": h, "spellings": [h], "text": t} for h, t in RECORDS]
+            ),
+            encoding="utf-8",
+        )
+        overrides = tmp_path / "languages.json"
+        overrides.write_text(json.dumps({"Chron. Abing.": "oe"}), encoding="utf-8")
+        index = AbbreviationIndex(path)
+        rule = UntaggedExampleRule(index, SourceLanguageClassifier(index, overrides))
+        decision = rule.decide("Ic Eádwig cyning. Chron. Abing. i. 237, 8.")
+        assert decision.treatment is UntaggedTreatment.CONVERT
+
+    def test_anno_domini_is_not_an_attribution(
+        self, rule: UntaggedExampleRule
+    ) -> None:
+        decision = rule.decide("Hér, A. D. 937, Æðelstán cyning lǽdde fyrde")
+        assert decision.treatment is UntaggedTreatment.CONVERT
+
+    def test_attribution_not_at_the_end_is_ignored(
+        self, rule: UntaggedExampleRule
+    ) -> None:
+        decision = rule.decide("Hé cwæð Orm. 2718 and eft gód is hé.")
+        assert decision.treatment is UntaggedTreatment.CONVERT
+
+    def test_reason_names_every_work_the_spelling_names(
+        self, rule: UntaggedExampleRule
+    ) -> None:
+        decision = rule.decide("Frægn heó hwonan, Jul. 259.")
+        assert decision.reason == "attributed to Jul. (Jul.: me, Jul.: oe)"
 
 
 class TestProtectedSpans:

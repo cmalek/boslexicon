@@ -48,6 +48,12 @@ RECORDS = [
     {"heading": "Orm.", "spellings": ["Orm."], "text": "The Ormulum, edited by White."},
     {"heading": "Orm.", "spellings": ["Orm."], "text": "The Ormulum, by Dr. White."},
     {"heading": "Met.", "spellings": ["Met."], "text": "The metres of Alfred."},
+    {"heading": "Min.", "spellings": ["Min."], "text": "The poems of Laurence Minot."},
+    {
+        "heading": "A. D.",
+        "spellings": ["A. D."],
+        "text": "Altenglische Dichtungen der MS. Harl. 2253, von K. B&ouml;ddeker.",
+    },
     {"heading": "B.", "spellings": ["B."], "text": "Beowulf."},
     {
         "heading": "Icel.",
@@ -135,27 +141,52 @@ class TestLookup:
 
 
 class TestFindAttribution:
+    def test_lowercase_word_is_not_a_capitalised_heading(
+        self, index: AbbreviationIndex
+    ) -> None:
+        assert index.find_attributions("Ic eom mín 3 ágen") == []
+
+    def test_anno_domini_before_a_year_is_not_an_attribution(
+        self, index: AbbreviationIndex
+    ) -> None:
+        assert index.find_attributions("Hér, A. D. 937, Æðelstán cyning") == []
+
+    def test_a_d_before_a_page_reference_is_an_attribution(
+        self, index: AbbreviationIndex
+    ) -> None:
+        found = index.find_attribution("Wynter wakeneþ al my care, A. D. 98, 3.")
+        assert found is not None
+        assert found.abbreviation.heading == "A. D."
+
+    def test_attribution_must_be_at_the_end(self, index: AbbreviationIndex) -> None:
+        assert index.find_attribution("Hé cwæð Orm. 2718 and eft gód is hé.") is None
+
+    def test_further_references_may_follow(self, index: AbbreviationIndex) -> None:
+        found = index.find_attribution("Hwæt. Orm. 2718, 2720; ii. 3, and p. 4.")
+        assert found is not None
+        assert found.abbreviation.heading == "Orm."
+
     def test_trailing_reference_is_found(self, index: AbbreviationIndex) -> None:
         found = index.find_attribution("His noma wæs mǣre. Blickl. Homl. 219, 4.")
         assert found is not None
-        assert found.heading == "Blickl. Homl. or Homl. Blick."
+        assert found.abbreviation.heading == "Blickl. Homl. or Homl. Blick."
 
     def test_longest_abbreviation_wins(self, index: AbbreviationIndex) -> None:
         found = index.find_attribution("Nō ic ēow sweord. Exon. Th. 120, 21")
         assert found is not None
-        assert "Exon. Th." in found.spellings
+        assert "Exon. Th." in found.abbreviation.spellings
 
     def test_last_attribution_is_the_one_returned(
         self, index: AbbreviationIndex
     ) -> None:
         found = index.find_attribution("worulde wǣpen. Exon. Th. 120, 21 ; Gú. 275.")
         assert found is not None
-        assert found.heading == "Gü."
+        assert found.abbreviation.heading == "Gü."
 
     def test_roman_numeral_reference(self, index: AbbreviationIndex) -> None:
         found = index.find_attribution("Gif hwā. L. Eth. ii. 25")
         assert found is not None
-        assert found.heading == "L. Eth. i-ix."
+        assert found.abbreviation.heading == "L. Eth. i-ix."
 
     def test_overlapping_matches_keep_the_longer(self, tmp_path: Path) -> None:
         # "Lchdm." is followed by the roman "iii." and "Lchdm. iii." by
@@ -176,7 +207,7 @@ class TestFindAttribution:
     def test_dotless_abbreviation_before_number(self, index: AbbreviationIndex) -> None:
         found = index.find_attribution("Gūðlāc his mōd gerehte, Gú 66.")
         assert found is not None
-        assert found.heading == "Gü."
+        assert found.abbreviation.heading == "Gü."
 
     def test_single_letter_heading_is_not_an_attribution(
         self, index: AbbreviationIndex

@@ -43,6 +43,16 @@ UNAMBIGUOUS_LABELS: tuple[str, ...] = (
 #: ``Homl. Th. i. 462``, ``Bt. pref.``).
 _REFERENCE = re.compile(r"\s+(?:\d|[ivxlc]+[.,]|p\.\s*\d|pref\.)")
 
+#: What may follow an example's last attribution up to the end of its text:
+#: further references (numbers, lowercase roman numerals, ``p.``, ``l.``,
+#: ``pref.``), ``and`` and punctuation (``Orm. 2718, 2720; ii. 3, and p. 4.``).
+_TRAILING_REFERENCES = re.compile(
+    r"(?:\s|[,;:.()\[\]\-\u2013]|\d+[a-z]?\b|[ivxlc]+\b|pref\b|pp?\b|ll?\b|and\b|&)*"
+)
+
+#: A year after ``A. D.``, which then means anno Domini, not Böddeker.
+_YEAR = re.compile(r"\s+\d{3,4}\b(?!\s*,\s*\d)")
+
 #: Characters that may open a token without belonging to an abbreviation.
 _OPENERS = "([\"'"
 
@@ -202,7 +212,7 @@ class AbbreviationIndex:
             if not _REFERENCE.match(text, token.end()):
                 continue
             match = self._longest_at(text, tokens, last)
-            if match is None:
+            if match is None or self._anno_domini(text, match):
                 continue
             if found and match.start < found[-1].end:
                 # "Lchdm. iii. 162": the longer span ending later replaces it.
@@ -236,9 +246,35 @@ class AbbreviationIndex:
             start = first.start() + len(window) - len(window.lstrip(_OPENERS))
             key = fold_abbreviation(text[start:end])
             records = self._keys.get(key)
-            if records and sum(c.isalpha() for c in key) >= _MIN_LETTERS:
-                return AttributionMatch(abbreviation=records[0], start=start, end=end)
+            if not records or sum(c.isalpha() for c in key) < _MIN_LETTERS:
+                continue
+            if text[start].islower() and all(
+                r.heading[:1].isupper() for r in records
+            ):
+                # "mín 3" is not "Min." (Minot): a capital is printed as one.
+                continue
+            return AttributionMatch(abbreviation=records[0], start=start, end=end)
         return None
+
+    @staticmethod
+    def _anno_domini(text: str, match: AttributionMatch) -> bool:
+        """
+        Tell whether a match is ``A. D.`` before a year (anno Domini).
+
+        Args:
+            text: The text matched.
+            match: An attribution match in it.
+
+        Returns:
+            ``True`` for ``A. D. 937`` (a year of three or four digits not
+            followed by a line number), ``False`` for ``A. D. 98, 3``.
+
+        """
+        if fold_abbreviation(text[match.start : match.end]) != fold_abbreviation(
+            "A. D."
+        ):
+            return False
+        return _YEAR.match(text, match.end) is not None
 
     def find_mentions(self, text: str) -> list[AttributionMatch]:
         """
@@ -262,7 +298,7 @@ class AbbreviationIndex:
             if not token.group().rstrip("),;").endswith("."):
                 continue
             match = self._longest_at(text, tokens, last)
-            if match is None:
+            if match is None or self._anno_domini(text, match):
                 continue
             while found and found[-1].end > match.start:
                 found.pop()
@@ -292,20 +328,26 @@ class AbbreviationIndex:
                 return tuple(self._keys[key]), candidate.rstrip(",;")
         return (), ""
 
-    def find_attribution(self, text: str) -> Abbreviation | None:
+    def find_attribution(self, text: str) -> AttributionMatch | None:
         """
-        Find the abbreviation an example's text is attributed to.
+        Find the attribution at the end of an example's text.
 
         Args:
             text: An example's text.
 
         Returns:
-            The record of the last attribution in `text` (the one at its
-            end), or ``None`` when it has none.
+            The last attribution, when nothing but further references and
+            punctuation follows it to the end of `text`; ``None`` otherwise
+            (``Orm. 2718 and eft gód is hé.`` has none at its end).
 
         """
         found = self.find_attributions(text)
-        return found[-1].abbreviation if found else None
+        if not found:
+            return None
+        last = found[-1]
+        if _TRAILING_REFERENCES.fullmatch(text, last.end) is None:
+            return None
+        return last
 
     def find_language_label(self, text: str) -> str | None:
         """

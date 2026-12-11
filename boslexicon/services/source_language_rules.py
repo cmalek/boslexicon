@@ -171,6 +171,9 @@ OE_RULES: tuple[KeywordRule, ...] = (
         OE,
     ),
     _rule("Leechdoms", r"Leechdoms|Lchdm|Herbarium", OE),
+    # An E.E.T.S. volume of an Old English text: Morris's Legends of the Holy
+    # Rood prints the Old English history of the Rood-tree.
+    _rule("Old English E.E.T.S. text", r"Holy Rood", OE),
     _rule(
         "Old English text",
         r"Blickling|Wulfstan|Lindisfarne|Rushworth|Dunelmensis|Lambeth Psalter",
