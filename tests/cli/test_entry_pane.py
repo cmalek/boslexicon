@@ -344,3 +344,24 @@ def test_a_decomposed_word_is_underlined_whole():
     assert unicodedata.normalize("NFD", "dǽd") in _underlined(
         render_entry(entry, match)
     )
+
+
+def test_no_space_is_added_after_an_opening_bracket():
+    entry = BTEntry(
+        entry_id="000001",
+        headword="x",
+        senses=[
+            BTSense(
+                label="I.",
+                definition=[
+                    BTInline(text="a thing ("),
+                    BTInline(text="hand", kind="equivalent"),
+                    BTInline(text=") or ["),
+                    BTInline(text="foot", kind="equivalent"),
+                    BTInline(text="]"),
+                ],
+            )
+        ],
+    )
+    plain = render_entry(entry, SenseMatch((0,), (), ())).plain
+    assert "a thing (hand) or [foot]" in plain

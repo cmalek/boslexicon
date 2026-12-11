@@ -105,8 +105,9 @@ them. ``link-entries`` reads the cached entry pages under
 ``reconcile/cache/`` and gives each row that has no ids, and stores query
 words, every cached page whose search text holds all of those words
 (macrons read as acutes, ``ð`` and ``þ`` as one letter). Rows that
-already have ids are left alone. It prints ``linked N of M rows`` and
-takes the same lock as ``resolve`` and ``review``. It sends no request.
+already have ids are left alone. It prints ``linked N of M rows``, adding
+how many cached pages it skipped as unreadable, and takes the same lock
+as ``resolve`` and ``review``. It sends no request.
 A row it cannot link can still be looked up with ``F5`` in ``review``.
 
 What ``review`` does
@@ -129,7 +130,8 @@ The screen, top to bottom:
 - Two panes side by side. The left pane is the bosworthtoller.com entry
   as a sense tree, with the best-matching sense marked. The right pane is
   the raw line, with ``<B>`` and ``<I>`` colored, the flag highlighted, and
-  text more than 200 characters from every flag folded to a marker.
+  text more than 200 characters from every flag folded to a marker; the
+  trailing ``@key`` stays visible.
 - The edit field, a row of insert buttons (``æ þ ð ȝ``, the macron vowels,
   and Greek letters; a click inserts at the cursor), and the key footer.
 
@@ -241,7 +243,8 @@ read as ``ae``, ``þ`` and ``ð`` as ``th``, ``œ`` as ``oe``, and the marks
 pages. It goes through the same fetcher as ``resolve``, with the same user
 agent, wait, and cache settings, so a lookup takes several seconds. It runs
 in the background with a status in the header, and a save waits until it
-finishes. Cached pages are not fetched again.
+finishes. A failed lookup says why in the status line. Cached pages are
+not fetched again.
 
 Saving
 ~~~~~~

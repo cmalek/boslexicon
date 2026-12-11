@@ -563,21 +563,52 @@ class ReviewSession:
         edit = splice_line(text, old_line, start, end, snippet, self.flag)
         if not edit.ok:
             return SaveResult(ok=False, reason=edit.reason, dropped=0)
-        new_line = old_line[:start] + snippet + old_line[end:]
         atomic_write_text(self.data_file, edit.text)
-        try:
-            dropped = record_splice(
-                self.state_dir, self.flag, old_line, new_line, start, end, snippet
-            )
-        except Exception as exc:
-            self.reset()
-            raise LedgerWriteFailed(str(exc)) from exc
+        new_line = old_line[:start] + snippet + old_line[end:]
+        dropped = self._record(old_line, new_line, step.window, snippet)
         self._completed += dropped
         carried = self._line_saved if old_line == self._cursor_line else 0
         self._line_saved = carried + 1
         self._cursor_line = new_line
         self.reset()
         return SaveResult(ok=True, reason=None, dropped=dropped)
+
+    def _record(
+        self, old_line: str, new_line: str, window: Window, snippet: str
+    ) -> int:
+        """
+        Re-key the ledger after the data file took a save.
+
+        Args:
+            old_line: The raw line before the save.
+            new_line: The raw line after it.
+            window: The window the snippet replaced.
+            snippet: The text that replaced it.
+
+        Side Effects:
+            May rewrite ``ledger.json`` and ``run.json``; on failure,
+            resets the window, as the step has moved on.
+
+        Raises:
+            LedgerWriteFailed: The ledger update failed with any error.
+
+        Returns:
+            How many ledger rows the save cleared.
+
+        """
+        try:
+            return record_splice(
+                self.state_dir,
+                self.flag,
+                old_line,
+                new_line,
+                window.start,
+                window.end,
+                snippet,
+            )
+        except Exception as exc:
+            self.reset()
+            raise LedgerWriteFailed(str(exc)) from exc
 
     def is_current(self, step: ReviewStep) -> bool:
         """

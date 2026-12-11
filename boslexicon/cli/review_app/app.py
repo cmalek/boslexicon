@@ -38,6 +38,8 @@ from boslexicon.cli.review_app.theme import WYRDCRAEFT_THEME, WYRDCRAEFT_THEME_N
 from boslexicon.services.review_session import LedgerWriteFailed
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from textual.binding import BindingType
     from textual.screen import Screen
 
@@ -363,31 +365,31 @@ class ReviewApp(App[None], inherit_bindings=False):
         self._session.reset()
         self._refresh_step("snippet reset")
 
-    def _change_window(self, change: str) -> None:
+    def _change_window(self, change: Callable[[], None]) -> None:
         """
         Apply a window change and prefill the field again.
 
         Args:
-            change: The session method to call: ``narrow``, ``widen`` or
-                ``toggle_whole_line``.
+            change: The session method to call, such as
+                ``self._session.narrow``.
 
         """
         if self._step is None:
             return
-        getattr(self._session, change)()
+        change()
         self._refresh_step("snippet reset to new window")
 
     def action_narrow(self) -> None:
         """Show less context around the flag."""
-        self._change_window("narrow")
+        self._change_window(self._session.narrow)
 
     def action_widen(self) -> None:
         """Show more context around the flag."""
-        self._change_window("widen")
+        self._change_window(self._session.widen)
 
     def action_whole_line(self) -> None:
         """Switch between the window and the whole line."""
-        self._change_window("toggle_whole_line")
+        self._change_window(self._session.toggle_whole_line)
 
     # Pane actions --------------------------------------------------------
 

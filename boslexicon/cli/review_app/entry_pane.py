@@ -121,6 +121,9 @@ INLINE_STYLES = {
 #: Characters that attach to the preceding run without a space.
 _CLOSERS = ",.;:!?)]"
 
+#: Characters after which the next run follows without a space.
+_OPENERS = "(["
+
 #: Wording shown for each :class:`EntryView` problem value.
 _PROBLEM_MESSAGES = {
     PROBLEM_NO_ENTRY_RECORDED: (
@@ -386,13 +389,19 @@ class _EntryRenderer:
         """
         Append inline runs, each in its kind's style.
 
+        Runs are joined with one space, except before a closing mark
+        (:data:`_CLOSERS`) or after an opening bracket (:data:`_OPENERS`).
+
         Args:
             inlines: The runs to append.
 
         """
-        for index, inline in enumerate(inlines):
-            if index and inline.text[:1] not in _CLOSERS:
-                self.text.append(" ")
+        previous = ""
+        for inline in inlines:
+            if previous and previous[-1:] not in _OPENERS:
+                if inline.text[:1] not in _CLOSERS:
+                    self.text.append(" ")
+            previous = inline.text
             self._words(inline.text, INLINE_STYLES[inline.kind])
 
     def _words(self, run: str, style: str, words: set[str] | None = None) -> None:

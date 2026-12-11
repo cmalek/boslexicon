@@ -22,7 +22,10 @@ from boslexicon.services.bt_parser import BTEntryParser, BTParseError
 from boslexicon.services.folding import fold_headword_ascii
 
 if TYPE_CHECKING:
+    from collections.abc import Iterator, Sequence
     from pathlib import Path
+
+    from boslexicon.reconcile.fetch import EntryPage
 
 #: Where :meth:`EntryLookup.find` reports the pages it had to skip.
 logger = logging.getLogger(__name__)
@@ -148,8 +151,21 @@ class EntryLookup:
             )
         except FetchError as exc:
             raise LookupFailed(str(exc)) from exc
+        return [entry_id for entry_id, folded in self._ids(pages) if folded in wanted]
 
-        ids: list[str] = []
+    def _ids(self, pages: Sequence[EntryPage]) -> Iterator[tuple[str, str]]:
+        """
+        Parse each fetched page and pair its id with its folded headword.
+
+        Args:
+            pages: The pages :func:`fetch_entries` returned.
+
+        Yields:
+            ``(entry_id, folded headword)`` per page that parses and whose
+            URL ends in a six-digit id; every other page is logged and
+            skipped.
+
+        """
         for page in pages:
             entry_id = page.url.rsplit("/", 1)[-1]
             if not is_entry_id(entry_id):
@@ -160,6 +176,4 @@ class EntryLookup:
             except BTParseError as exc:
                 logger.warning("skipped entry %s: %s", entry_id, exc)
                 continue
-            if fold_headword_ascii(entry.headword) in wanted:
-                ids.append(entry_id)
-        return ids
+            yield entry_id, fold_headword_ascii(entry.headword)
