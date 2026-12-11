@@ -200,3 +200,32 @@ def test_the_half_width_cannot_be_reassigned() -> None:
     planner = WindowPlanner()
     with pytest.raises(AttributeError):
         planner.half = 10  # type: ignore[misc]
+
+
+def _spaced(length: int, spaces: list[int], flags: list[int]) -> str:
+    """A line of ``a`` with spaces and flags at the given offsets."""
+    chars = ["a"] * length
+    for at in spaces:
+        chars[at] = " "
+    raw = "".join(chars)
+    for at in flags:
+        raw = raw[:at] + "UNCERTAIN" + raw[at + len("UNCERTAIN") :]
+    return raw
+
+
+def test_windows_meeting_on_one_space_merge() -> None:
+    raw = _spaced(119, [59], [30, 80])
+    windows = WindowPlanner(20).plan(raw, [30, 80], "UNCERTAIN")
+    assert windows == [Window(0, 119, (30, 80))]
+
+
+def test_the_real_shape_of_two_flags_meeting_on_a_space_is_one_step() -> None:
+    raw = _spaced(1389, [865, 1124], [989, 1244])
+    windows = WindowPlanner().plan(raw, [989, 1244], "UNCERTAIN")
+    assert windows == [Window(866, 1389, (989, 1244))]
+
+
+def test_windows_with_a_gap_between_them_stay_apart() -> None:
+    raw = _spaced(140, [59, 70], [30, 100])
+    windows = WindowPlanner(20).plan(raw, [30, 100], "UNCERTAIN")
+    assert [w.offsets for w in windows] == [(30,), (100,)]

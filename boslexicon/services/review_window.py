@@ -132,8 +132,9 @@ class WindowPlanner:
             ValueError: An offset leaves no room for `flag` in the line.
 
         Returns:
-            The windows in line order, with overlapping or touching windows
-            merged and carrying all the offsets they cover.
+            The windows in line order, with overlapping windows, and
+            windows that meet on one space, merged and carrying all the
+            offsets they cover.
 
         """
         windows: list[Window] = []
@@ -143,7 +144,7 @@ class WindowPlanner:
                 raise ValueError(msg)
             start = self._start_bound(raw_line, offset - self.half)
             end = self._end_bound(raw_line, offset + len(flag) + self.half)
-            if windows and start <= windows[-1].end:
+            if windows and self._touches(raw_line, windows[-1], start):
                 last = windows[-1]
                 windows[-1] = Window(
                     last.start, max(last.end, end), (*last.offsets, offset)
@@ -151,6 +152,25 @@ class WindowPlanner:
             else:
                 windows.append(Window(start, end, (offset,)))
         return windows
+
+    @staticmethod
+    def _touches(raw_line: str, last: Window, start: int) -> bool:
+        """
+        Tell whether a window starting at `start` merges into `last`.
+
+        Args:
+            raw_line: The line being windowed.
+            last: The window planned before it.
+            start: The new window's start.
+
+        Returns:
+            ``True`` when the windows overlap, or meet on one space: `last`
+            ends on the space the new window starts just after.
+
+        """
+        if start <= last.end:
+            return True
+        return start == last.end + 1 and raw_line[last.end] == " "
 
     @staticmethod
     def _start_bound(raw_line: str, wanted: int) -> int:
