@@ -17,6 +17,7 @@ from .bt_markup import IGNORED_CLASSES, MAPPED_CLASSES, BTParseError
 from .bt_metadata import MetadataReader
 from .bt_regions import MissingRegionError, RegionReader
 from .bt_senses import SenseReader
+from .oe_orthography import OEOrthography
 
 __all__ = [
     "IGNORED_CLASSES",
@@ -38,6 +39,9 @@ class BTEntryParser:
 
     #: Reads the regions ``resolve`` compares. Stateless, so shared.
     _regions = RegionReader()
+
+    #: Spells Old English text with macrons. Stateless, so shared.
+    _orthography = OEOrthography()
 
     def regions(self, document: str) -> BTRegions | None:
         """
@@ -76,10 +80,10 @@ class BTEntryParser:
             msg = f"entry {entry_id}: not an HTML page"
             raise BTParseError(msg) from exc
         warnings: list[str] = []
-        meta = MetadataReader(root, entry_id, warnings)
+        meta = MetadataReader(root, entry_id, warnings, self._orthography)
         headword = meta.headword()
         body = meta.body()
-        senses = SenseReader(warnings).read(body)
+        senses = SenseReader(warnings, self._orthography).read(body)
         linked, similar = meta.cross_references()
         meta.warn_unknown_sections()
         previous, following = meta.navigation()

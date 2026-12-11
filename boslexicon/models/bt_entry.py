@@ -1,8 +1,24 @@
 """
 Typed model of one bosworthtoller.com entry page.
 
-The models copy the page faithfully: acute accents stay acutes, printed sense
-labels stay verbatim strings, and nothing is normalized.
+The models copy the page faithfully, with one change: Old English text is
+spelled with macrons, not the site's acutes, and a long diphthong takes its
+mark on the first vowel (``eá`` becomes ``ēa``). Printed sense labels stay
+verbatim strings and nothing else is normalized.
+
+Old English fields (converted): ``BTEntry.headword``; ``BTGrammar.text`` outside
+its square brackets and ``BTVariant.text`` and ``full``; ``derived_forms``;
+``BTEntryRef.headword`` in ``linked`` and ``similar``; the ``citation`` and
+``linked`` runs and the ``grammar`` runs (outside brackets) of every
+:class:`BTInline`; and the ``plain`` runs of ``BTExample.original`` when
+``original_lang`` is ``oen``.
+
+Everything else keeps the page's spelling: ``BTEtymology`` and ``etymology``,
+``equivalent``, ``cognate`` and ``reference`` runs, definition prose,
+translations, references, the information box, categories, dictionary links,
+Wright links, the preface, and the examples whose language is not ``oen``
+(except their ``citation`` and ``linked`` runs). The raw page stays in the
+cache.
 """
 
 from __future__ import annotations

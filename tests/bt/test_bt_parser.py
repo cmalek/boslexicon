@@ -196,11 +196,14 @@ def test_unknown_element_is_kept_and_warned() -> None:
     assert "btd--new" in entry.warnings[0]
 
 
-def test_acutes_preserved_048274() -> None:
+def test_oe_originals_use_macrons_048274() -> None:
     examples = all_examples(parse("048274").senses)
-    assert "hálig" in " ".join(joined(e.original) for e in examples)
-    texts = " ".join(joined(e.original) + (e.translation or "") for e in examples)
-    assert not any(ch in texts for ch in "āēīōūȳǣ")
+    oe = [e for e in examples if e.original_lang == "oen"]
+    originals = " ".join(joined(e.original) for e in oe)
+    assert "hālig" in originals
+    assert not any(ch in originals for ch in "áéíóúýǽ")
+    translations = " ".join(e.translation or "" for e in examples)
+    assert not any(ch in translations for ch in "āēīōūȳǣ")
 
 
 def test_irregular_labels_026847() -> None:
@@ -258,7 +261,7 @@ def test_no_etymology_is_none_000465() -> None:
 
 
 def test_derived_forms_011037() -> None:
-    assert parse("011037").derived_forms == ["here-flýma"]
+    assert parse("011037").derived_forms == ["here-flȳma"]
 
 
 def test_linked_entries_026847_and_000465() -> None:
@@ -279,7 +282,7 @@ def test_similar_entries_051655() -> None:
 def test_linked_only_body_has_no_senses_and_no_warnings() -> None:
     entry = parse("linked_only")
     assert entry.similar == [
-        BTEntryRef(entry_id="057770", headword="scip-ác"),
+        BTEntryRef(entry_id="057770", headword="scip-āc"),
         BTEntryRef(entry_id="001171", headword="ag-"),
     ]
     assert entry.linked == []

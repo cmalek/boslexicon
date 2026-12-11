@@ -61,20 +61,20 @@ def gehende() -> BTEntry:
 def test_matched_sense_is_expanded_and_others_collapsed(gehende):
     match = SenseMatch(path=(1,), present=("gehende",), absent=())
     plain = render_entry(gehende, match).plain
-    assert "Deáðe gehende" in plain
+    assert "Dēaðe gehende" in plain
     assert "in articulo mortis" in plain
     assert "Ll. Th. i. 374, 17" in plain
     assert "▶ II." in plain
     assert "I. local (6 examples)" in plain
-    assert "Hé becóm tó ánre birig" not in plain
+    assert "Hē becōm tō ānre birig" not in plain
     assert "III. marking kinship, association, &c. (1 example)" in plain
 
 
 def test_expanded_shows_every_sense(gehende):
     match = SenseMatch(path=(1,), present=(), absent=())
     plain = render_entry(gehende, match, expanded=True).plain
-    assert "Hé becóm tó ánre birig" in plain
-    assert "Deáðe gehende" in plain
+    assert "Hē becōm tō ānre birig" in plain
+    assert "Dēaðe gehende" in plain
     assert "gehendor ðurh cýððe" in plain
     assert "(6 examples)" not in plain
 
@@ -140,8 +140,8 @@ def test_query_words_are_underlined_across_acute_and_macron(gehende):
     match = SenseMatcher().match(gehende, ["sȳ"])
     assert match.path == (1,)
     text = render_entry(gehende, match)
-    assert "sý" in _underlined(text)
-    assert "swýðe" not in _underlined(text)
+    assert "sȳ" in _underlined(text)
+    assert "swȳðe" not in _underlined(text)
 
 
 def test_query_word_inside_a_longer_word_is_not_underlined():

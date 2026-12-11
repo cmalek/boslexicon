@@ -24,6 +24,7 @@ from .bt_markup import (
     has_class,
     is_element,
 )
+from .oe_orthography import OEOrthography
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -36,21 +37,41 @@ class SenseReader:
     Per page: it appends unrecognised elements to the warnings list it is
     given.
 
+    Old English text is spelled with macrons, decided by what the parser knows
+    a run to be and never by the page's language attribute alone. Converted:
+    ``citation`` runs (the site marks the Old English word with them),
+    ``linked`` boxes (headwords), ``grammar`` boxes outside their square
+    brackets, and every ``plain`` run of an example whose original is tagged
+    ``oen``. Not converted: ``equivalent`` and ``cognate`` runs,
+    ``etymology`` and ``reference`` boxes, translations, citations'
+    bibliographic strings, labels, plain definition text (English prose
+    that quotes Old English words, which the parser cannot tell apart) and
+    the plain text of an example with no language tag.
+
     Args:
         warnings: The page's warnings list, shared with the other readers.
+        orthography: Spells Old English text with macrons.
 
     """
 
-    def __init__(self, warnings: list[str]) -> None:
+    #: Inline kinds that are Old English wherever they occur.
+    _OE_KINDS = frozenset({"citation", "linked"})
+
+    def __init__(
+        self, warnings: list[str], orthography: OEOrthography | None = None
+    ) -> None:
         """
         Hold the page's warnings list.
 
         Args:
             warnings: The list to append unrecognised elements to.
+            orthography: The macron converter; a default one when ``None``.
 
         """
         #: Unrecognised elements, as ``tag.class``.
         self._warnings = warnings
+        #: Converts Old English text from acutes to macrons.
+        self._oe = orthography or OEOrthography()
 
     def read(self, body: html.HtmlElement) -> list[BTSense]:
         """
@@ -126,7 +147,8 @@ class SenseReader:
         kinds = [SPAN_KINDS[t] for t in class_tokens(node) if t in SPAN_KINDS]
         if kinds:
             if collapsed_text(node):
-                out.append(BTInline(text=collapsed_text(node), kind=kinds[0]))  # type: ignore[arg-type]
+                text = self._spell(collapsed_text(node), kinds[0])
+                out.append(BTInline(text=text, kind=kinds[0]))  # type: ignore[arg-type]
             return
         if self._add_box(out, node):
             return
@@ -138,6 +160,26 @@ class SenseReader:
         if not plain and not tokens & IGNORED_CLASSES:
             self._warnings.append(f"{node.tag}.{' '.join(sorted(tokens))}")
         self._add_text(out, node.text_content(), drop_separators=False)
+
+    def _spell(self, text: str, kind: str) -> str:
+        """
+        Spell the text of a run of `kind` with macrons when it is Old English.
+
+        Args:
+            text: The run's text.
+            kind: The run's :class:`BTInline` kind.
+
+        Returns:
+            The converted text for ``citation``, ``linked`` and ``grammar``
+            runs (a grammar run keeps its square-bracketed glosses); `text`
+            unchanged for every other kind.
+
+        """
+        if kind in self._OE_KINDS:
+            return self._oe.to_macrons(text)
+        if kind == "grammar":
+            return self._oe.to_macrons_outside_brackets(text)
+        return text
 
     def _warn_unknown(self, element: html.HtmlElement) -> None:
         """
@@ -186,7 +228,8 @@ class SenseReader:
                 words = node.xpath(f".//text()[not(ancestor::div[{title}])]")
                 text = " ".join(" ".join(words).split())
                 if text:
-                    out.append(BTInline(text=text, kind=kind))  # type: ignore[arg-type]
+                    spelled = self._spell(text, kind)
+                    out.append(BTInline(text=spelled, kind=kind))  # type: ignore[arg-type]
                 return True
         return False
 
@@ -316,6 +359,8 @@ class SenseReader:
             else:
                 self._add_node(original, child)
             self._add_text(original, child.tail, drop_separators=True)
+        if lang == "oen":
+            original = self._in_macrons(original)
         return BTExample(
             original=original,
             original_lang=lang,
@@ -323,9 +368,26 @@ class SenseReader:
             references=references,
         )
 
-    def _runs(
-        self, sense: html.HtmlElement
-    ) -> tuple[list[BTInline], list[BTInline]]:
+    def _in_macrons(self, inlines: list[BTInline]) -> list[BTInline]:
+        """
+        Spell the plain runs of an Old English example with macrons.
+
+        Args:
+            inlines: The runs of an example whose original is tagged ``oen``.
+
+        Returns:
+            The runs, with each ``plain`` run converted. The other kinds were
+            already decided when they were read.
+
+        """
+        return [
+            i.model_copy(update={"text": self._oe.to_macrons(i.text)})
+            if i.kind == "plain"
+            else i
+            for i in inlines
+        ]
+
+    def _runs(self, sense: html.HtmlElement) -> tuple[list[BTInline], list[BTInline]]:
         """
         Split a sense's own text into definition and trailing runs.
 
@@ -363,9 +425,7 @@ class SenseReader:
 
         """
         out: list[BTExample] = []
-        for listing in parent.xpath(
-            f"./ul[{has_class('btd--entry-sense-examples')}]"
-        ):
+        for listing in parent.xpath(f"./ul[{has_class('btd--entry-sense-examples')}]"):
             out.extend(self._list_examples(listing))
         return out
 

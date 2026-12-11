@@ -24,6 +24,7 @@ from .bt_markup import (
     collapsed_text,
     has_class,
 )
+from .oe_orthography import OEOrthography
 
 #: XPath filter keeping only elements outside the body's unclassed wrapper
 #: div, where senses and their embedded boxes live.
@@ -52,11 +53,21 @@ class MetadataReader:
         root: The parsed document root.
         entry_id: The six-digit entry id.
         warnings: The page's warnings list, shared with the other readers.
+        orthography: Spells the Old English fields with macrons. These are
+            the headword, the grammar line outside its brackets, its variants,
+            the derived forms and the linked and similar headwords. Everything
+            else (categories, etymology, dictionary links, information and
+            the Wright section numbers) is not Old English text and is kept
+            as the page has it.
 
     """
 
     def __init__(
-        self, root: html.HtmlElement, entry_id: str, warnings: list[str]
+        self,
+        root: html.HtmlElement,
+        entry_id: str,
+        warnings: list[str],
+        orthography: OEOrthography | None = None,
     ) -> None:
         """
         Hold the parsed tree and entry id for one page.
@@ -65,6 +76,7 @@ class MetadataReader:
             root: The parsed document root.
             entry_id: The six-digit entry id.
             warnings: The list to append unrecognised elements to.
+            orthography: The macron converter; a default one when ``None``.
 
         """
         #: The document root.
@@ -73,6 +85,8 @@ class MetadataReader:
         self._entry_id = entry_id
         #: Unrecognised elements, as ``tag.class``.
         self._warnings = warnings
+        #: Converts Old English text from acutes to macrons.
+        self._oe = orthography or OEOrthography()
 
     def _first(self, tag: str, name: str) -> html.HtmlElement | None:
         """
@@ -104,7 +118,7 @@ class MetadataReader:
         if element is None or not collapsed_text(element):
             msg = f"entry {self._entry_id}: no headword"
             raise BTParseError(msg)
-        return collapsed_text(element)
+        return self._oe.to_macrons(collapsed_text(element))
 
     def categories(self) -> list[BTWordCategory]:
         """
@@ -143,10 +157,14 @@ class MetadataReader:
             return None
         box = found[0]
         variants = [
-            BTVariant(text=collapsed_text(span), full=span.get("data-full") or "")
+            BTVariant(
+                text=self._oe.to_macrons(collapsed_text(span)),
+                full=self._oe.to_macrons(span.get("data-full") or ""),
+            )
             for span in box.xpath(f".//span[{has_class('variant')}]")
         ]
-        return BTGrammar(text=collapsed_text(box), variants=variants)
+        text = self._oe.to_macrons_outside_brackets(collapsed_text(box))
+        return BTGrammar(text=text, variants=variants)
 
     def wright(self) -> list[BTLink]:
         """
@@ -203,10 +221,8 @@ class MetadataReader:
             The text of each derived form.
 
         """
-        spans = self._root.xpath(
-            f"//span[{has_class('btd--entry-derived-form')}]"
-        )
-        return [collapsed_text(span) for span in spans]
+        spans = self._root.xpath(f"//span[{has_class('btd--entry-derived-form')}]")
+        return [self._oe.to_macrons(collapsed_text(span)) for span in spans]
 
     def _entry_ref(self, href: str, headword: str | None) -> BTEntryRef | None:
         """
@@ -225,7 +241,8 @@ class MetadataReader:
         tail = path.rstrip("/").rsplit("/", 1)[-1]
         if not tail.isdigit():
             return None
-        return BTEntryRef(entry_id=tail.zfill(6), headword=headword or None)
+        spelled = self._oe.to_macrons(headword) if headword else None
+        return BTEntryRef(entry_id=tail.zfill(6), headword=spelled or None)
 
     def cross_references(self) -> tuple[list[BTEntryRef], list[BTEntryRef]]:
         """
@@ -266,9 +283,7 @@ class MetadataReader:
             One link per ``btd--entry-database-link`` anchor.
 
         """
-        anchors = self._root.xpath(
-            f"//a[{has_class('btd--entry-database-link')}]"
-        )
+        anchors = self._root.xpath(f"//a[{has_class('btd--entry-database-link')}]")
         return [
             BTLink(name=collapsed_text(a), url=a.get("href") or "") for a in anchors
         ]
