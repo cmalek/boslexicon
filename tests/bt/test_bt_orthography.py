@@ -66,6 +66,11 @@ def test_embedded_etymology_and_reference_boxes_keep_their_acutes() -> None:
     assert boxes["reference"] == "And gýn sóðre"
 
 
+def test_embedded_grammar_box_converts_outside_its_brackets_only() -> None:
+    boxes = {i.kind: i.text for i in first_sense().definition}
+    assert boxes["grammar"] == "mīn, āc ; g. āces [ók : áke] ; m."
+
+
 def test_oe_example_original_is_converted() -> None:
     example = first_sense().examples[0]
     assert example.original_lang == "oen"
