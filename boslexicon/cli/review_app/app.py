@@ -154,7 +154,8 @@ class ReviewApp(App[None], inherit_bindings=False):
             with Horizontal(classes="insert-row"):
                 for letter in letters:
                     yield InsertButton(letter)
-        yield Static(id="status")
+        # Statuses carry error text from the system; show it literally.
+        yield Static(id="status", markup=False)
         yield Footer(compact=True)
 
     def get_default_screen(self) -> Screen[None]:
@@ -270,9 +271,14 @@ class ReviewApp(App[None], inherit_bindings=False):
             self._step.failures[0].raw_line
         )
         field.border_title = "whole line" if whole else "snippet"
-        at = field.text.find(self._session.flag)
+        flag = self._session.flag
+        # Select the row's own flag: an earlier copy in the window may be one
+        # that was skipped or is not flagged any more.
+        at = self._step.failures[0].offset - self._step.window.start
+        if field.text[at : at + len(flag)] != flag:
+            at = field.text.find(flag)
         if at >= 0:
-            end = at + len(self._session.flag)
+            end = at + len(flag)
             field.selection = Selection((0, at), (0, end))
 
     def _set_status(self, message: str) -> None:
@@ -325,7 +331,13 @@ class ReviewApp(App[None], inherit_bindings=False):
             message: The status to show.
 
         """
-        if self._step is not None and self._session.is_current(self._step):
+        try:
+            stayed = self._step is not None and self._session.is_current(self._step)
+        except Exception:  # noqa: BLE001
+            # The ledger or the data file cannot be read now: keep the screen
+            # as it is rather than crash with the message unshown.
+            stayed = True
+        if stayed:
             self._set_status(message)
         else:
             self._refresh_step(message)
@@ -496,6 +508,8 @@ class ReviewApp(App[None], inherit_bindings=False):
         current = self._session.current
         self._entry_row = None if current is None else current.failures[0]
         found = view.problem or f"{len(view.entries)} found"
+        if view.problem and view.detail:
+            found = f"{view.problem} — {view.detail}"
         self._set_status(f"lookup: {found}")
 
     def _lookup_failed(self, message: str) -> None:

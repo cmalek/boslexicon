@@ -7,6 +7,7 @@ touches the network or the data files.
 
 from __future__ import annotations
 
+import unicodedata
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -14,7 +15,13 @@ import pytest
 from rich.style import Style
 
 from boslexicon.cli.review_app.entry_pane import render_entry, render_no_entry
-from boslexicon.models.bt_entry import BTEntry, BTEtymology, BTInline, BTSense
+from boslexicon.models.bt_entry import (
+    BTEntry,
+    BTEtymology,
+    BTExample,
+    BTInline,
+    BTSense,
+)
 from boslexicon.services.bt_parser import BTEntryParser
 from boslexicon.services.entry_provider import PROBLEMS
 from boslexicon.services.sense_match import SenseMatch, SenseMatcher
@@ -216,3 +223,57 @@ def test_no_entry_messages_are_distinct_and_unknown_does_not_raise():
     messages = {render_no_entry(problem).plain for problem in PROBLEMS}
     assert len(messages) == len(PROBLEMS)
     assert "something else" in render_no_entry("something else").plain
+
+
+def _one_sense(*, preface: str | None = None, lang: str | None = None) -> BTEntry:
+    return BTEntry(
+        entry_id="000001",
+        headword="dǽd",
+        preface=preface,
+        senses=[
+            BTSense(
+                label="I.",
+                definition=[BTInline(text="a deed", kind="plain")],
+                examples=[
+                    BTExample(
+                        original=[BTInline(text="gód dǽd", kind="plain")],
+                        original_lang=lang,
+                    )
+                ],
+            )
+        ],
+    )
+
+
+def test_the_old_english_language_tag_reads_oe():
+    match = SenseMatch(path=(0,), present=(), absent=())
+    plain = render_entry(_one_sense(lang="oen"), match).plain
+    assert "OE gód dǽd" in plain
+    assert "oen" not in plain
+
+
+def test_an_unknown_language_tag_is_shown_as_it_is():
+    match = SenseMatch(path=(0,), present=(), absent=())
+    assert "lat gód dǽd" in render_entry(_one_sense(lang="lat"), match).plain
+
+
+def test_the_preface_is_labelled_as_a_supplement_note():
+    match = SenseMatch(path=(0,), present=(), absent=())
+    plain = render_entry(_one_sense(preface="Add:"), match).plain
+    assert "Supplement: Add:" in plain.splitlines()
+
+
+def test_a_match_path_off_the_sense_tree_is_reported():
+    match = SenseMatch(path=(5,), present=("dǽd",), absent=())
+    plain = render_entry(_one_sense(), match).plain
+    assert "matched sense is not on this page" in plain
+
+
+def test_a_decomposed_word_is_underlined_whole():
+    entry = _one_sense()
+    nfd = unicodedata.normalize("NFD", "gód dǽd")
+    entry.senses[0].examples[0].original[0] = BTInline(text=nfd, kind="plain")
+    match = SenseMatch(path=(0,), present=("dǽd",), absent=())
+    assert unicodedata.normalize("NFD", "dǽd") in _underlined(
+        render_entry(entry, match)
+    )

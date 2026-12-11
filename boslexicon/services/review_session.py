@@ -409,7 +409,9 @@ class ReviewSession:
         #: save path.
         self._cursor_line: str | None = None
         #: How many steps of the cursor line were saved in a row; set by the
-        #: save path and zeroed when the cursor line stops being shown.
+        #: save path, which starts again from one when it saves another line.
+        #: Kept while another line is shown, so ``back`` to the cursor line
+        #: shows its old position.
         self._line_saved = 0
         #: How many rows have been saved this session; set by the save path.
         self._completed = 0
@@ -444,11 +446,18 @@ class ReviewSession:
         A save whose window covers a skipped row clears that row too, and
         ``completed`` counts it, so it no longer counts as skipped.
 
+        A row whose raw line is no longer in the data file exactly once
+        (left by a half-save) is not counted, as ``remaining`` does not
+        count it either.
+
         Returns:
-            The number of skipped origins that a ledger row still has.
+            The number of skipped origins that an offered ledger row still
+            has.
 
         """
-        origins = {row.origin for row in self._ledger.rows()}
+        rows = self._ledger.rows()
+        present = self._lines.unique({row.raw_line for row in rows})
+        origins = {row.origin for row in rows if row.raw_line in present}
         return len(self._skipped_origins() & origins)
 
     @property
@@ -527,7 +536,8 @@ class ReviewSession:
                 file, the ledger and the session are unchanged.
             LedgerWriteFailed: The data file was written but the ledger
                 update failed with any error; the session's counts and
-                cursor are unchanged.
+                cursor are unchanged, and the window is reset as the step
+                has moved on.
 
         Returns:
             A :class:`SaveResult`. With no current step, the reason is
@@ -552,6 +562,7 @@ class ReviewSession:
                 self.state_dir, self.flag, old_line, new_line, start, end, snippet
             )
         except Exception as exc:
+            self.reset()
             raise LedgerWriteFailed(str(exc)) from exc
         self._completed += dropped
         carried = self._line_saved if old_line == self._cursor_line else 0
@@ -644,7 +655,6 @@ class ReviewSession:
             row.raw_line == self._cursor_line for row in live
         ):
             return self._cursor_line
-        self._line_saved = 0
         return live[0].raw_line
 
     def _first_live_window(

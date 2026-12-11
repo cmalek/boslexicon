@@ -1051,3 +1051,156 @@ def test_save_f_keys_and_quit_fit_the_footer_at_100_columns(tmp_path) -> None:
 
     visible = _run(session, scenario, size=(100, 30))
     assert must_show <= visible
+
+
+# Deferred minors -------------------------------------------------------------
+
+
+def test_a_lookup_failure_shows_its_reason(tmp_path) -> None:
+    session = _two_lines(tmp_path)
+    failed = EntryView((), (), "lookup failed", detail="HTTP 503 from the site")
+    entries = FakeEntries(found=failed)
+
+    async def scenario(pilot, app):
+        await pilot.press("f5")
+        await _settle(pilot, app)
+        return _status(app)
+
+    assert _run(session, scenario, entries) == (
+        "lookup: lookup failed — HTTP 503 from the site"
+    )
+
+
+def test_prefill_selects_the_rows_own_flag_not_an_earlier_one(tmp_path) -> None:
+    raw = _line("alpha", [700, 731])
+    session = _session(tmp_path, [raw], [_row(raw, 700), _row(raw, 731)])
+    session.skip()  # skips both rows of the merged step
+    session.back()
+    # Only the second flag is still flagged: the first was cleared elsewhere.
+    _save_ledger(tmp_path, [_row(raw, 731)])
+    step = session.current
+    assert step is not None
+    assert step.snippet.count(FLAG) == 2
+
+    async def scenario(_pilot, app):
+        return app.query_one(SnippetField).selection
+
+    selection = _run(session, scenario)
+    at = 731 - step.window.start
+    assert selection.start == (0, at)
+    assert selection.end == (0, at + len(FLAG))
+
+
+def test_a_half_save_with_an_unreadable_ledger_keeps_the_screen_up(
+    tmp_path, monkeypatch
+) -> None:
+    session = _two_lines(tmp_path)
+
+    def boom(*_args: object) -> None:
+        msg = "disk full"
+        raise OSError(msg)
+
+    real = session.is_current
+    calls: list[object] = []
+
+    def unreadable(step: object) -> bool:
+        # The save's own staleness check reads fine; the handler's re-read
+        # after the half-save finds the ledger unreadable.
+        calls.append(step)
+        if len(calls) == 1:
+            return real(step)  # type: ignore[arg-type]
+        msg = "ledger unreadable"
+        raise OSError(msg)
+
+    monkeypatch.setattr(ledger, "_save_ledger", boom)
+    monkeypatch.setattr(session, "is_current", unreadable)
+
+    async def scenario(pilot, app):
+        await pilot.press("f", "i", "x", "ctrl+s")
+        await pilot.pause()
+        return _status(app), app.is_running
+
+    status, running = _run(session, scenario)
+    assert running
+    assert "the data file was written" in status
+    assert "disk full" in status
+
+
+@pytest.mark.parametrize("error", ["bad [/x] json", "[bold]loud[/bold]"])
+def test_save_error_text_is_shown_literally(tmp_path, monkeypatch, error) -> None:
+    session = _two_lines(tmp_path)
+
+    def denied(*_args: object) -> None:
+        raise PermissionError(error)
+
+    monkeypatch.setattr(review_session, "atomic_write_text", denied)
+
+    async def scenario(pilot, app):
+        await pilot.press("f", "i", "x", "ctrl+s")
+        await pilot.pause()
+        return _status(app)
+
+    assert _run(session, scenario).endswith(error)
+
+
+def test_lookup_error_text_is_shown_literally(tmp_path) -> None:
+    session = _two_lines(tmp_path)
+
+    class Odd(FakeEntries):
+        def lookup(self, failure, headword, key=None):  # noqa: ARG002
+            msg = "bad [/x] json"
+            raise ValueError(msg)
+
+    async def scenario(pilot, app):
+        await pilot.press("f5")
+        await _settle(pilot, app)
+        return _status(app)
+
+    assert _run(session, scenario, Odd()) == "lookup failed: bad [/x] json"
+
+
+def test_ctrl_s_waits_while_a_lookup_for_another_row_runs(tmp_path) -> None:
+    session = _two_lines(tmp_path)
+    before = session.data_file.read_text(encoding="utf-8")
+    gate = threading.Event()
+    entries = FakeEntries(found=_view(_entry("000009", "alpha")), gate=gate)
+
+    async def scenario(pilot, app):
+        await pilot.press("f5")
+        await pilot.pause()
+        await pilot.press("ctrl+n")  # the lookup is for alpha; beta is shown
+        await pilot.press("f", "i", "x", "ctrl+s")
+        await pilot.pause()
+        status = _status(app), _plain(app, "#header")
+        gate.set()
+        await _settle(pilot, app)
+        return status
+
+    status, header = _run(session, scenario, entries)
+    gate.set()
+    assert header.startswith("beta")
+    assert status == "lookup running — saving waits until it finishes"
+    assert session.data_file.read_text(encoding="utf-8") == before
+
+
+def test_quit_during_a_lookup_does_not_wait_for_it(tmp_path) -> None:
+    session = _two_lines(tmp_path)
+    gate = threading.Event()  # never set by the scenario: the lookup hangs
+    entries = FakeEntries(found=_view(_entry("000009", "alpha")), gate=gate)
+
+    async def go() -> float:
+        app = ReviewApp(session, entries)
+        loop = asyncio.get_running_loop()
+        async with app.run_test(size=(120, 40)) as pilot:
+            await pilot.pause()
+            await pilot.press("f5")
+            await pilot.pause()
+            started = loop.time()
+            await pilot.press("ctrl+q")
+        return loop.time() - started
+
+    try:
+        elapsed = asyncio.run(go())
+    finally:
+        gate.set()
+    assert elapsed < 5.0

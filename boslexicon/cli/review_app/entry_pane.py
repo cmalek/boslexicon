@@ -11,7 +11,7 @@ Layout
 ------
 
 * A header line (headword, category chips), then the grammar box and the
-  preface when the page has them.
+  preface (labelled as the Supplement's note) when the page has them.
 * A banner naming every query word that no sense holds (or that no sense
   matched at all). When the flag sits in a bracketed passage and the
   etymology holds it, a further banner line says so and the passage's
@@ -27,6 +27,7 @@ Layout
 
 from __future__ import annotations
 
+import unicodedata
 from itertools import groupby
 from typing import TYPE_CHECKING
 
@@ -83,6 +84,16 @@ COUNT_STYLE = "dim"
 #: Style of an example's language tag.
 LANG_STYLE = "dim cyan"
 
+#: How a language tag reads in the pane; a tag not listed is shown as is.
+LANGUAGE_LABELS = {"oen": "OE"}
+
+#: Label put before the page's preface, the Supplement's editorial note
+#: (``Add:``, ``Substitute:``) on the main Dictionary entry.
+PREFACE_LABEL = "Supplement: "
+
+#: Banner shown when the matched sense's path is not in the sense tree.
+LOST_PATH_BANNER = "the matched sense is not on this page"
+
 #: Style of an example's translation.
 TRANSLATION_STYLE = "italic"
 
@@ -136,6 +147,20 @@ def _style_with(base: str, extra: str) -> str:
 
     """
     return f"{base} {extra}".strip()
+
+
+def _is_word_char(char: str) -> bool:
+    """
+    Tell whether `char` is part of a word: a letter or a combining mark.
+
+    Args:
+        char: One character.
+
+    Returns:
+        ``True`` for a letter or a combining mark.
+
+    """
+    return char.isalpha() or unicodedata.combining(char) > 0
 
 
 class _EntryRenderer:
@@ -199,6 +224,7 @@ class _EntryRenderer:
             self._words(self.entry.grammar.text, INLINE_STYLES["grammar"])
             self.text.append("\n")
         if self.entry.preface:
+            self.text.append(PREFACE_LABEL, style=LABEL_STYLE)
             self._words(self.entry.preface, "")
             self.text.append("\n")
 
@@ -227,6 +253,8 @@ class _EntryRenderer:
         no sense holds one but the etymology holds the bracketed passage,
         a line saying so follows the query words.
         """
+        if self.match.path is not None and not self._on_page(self.match.path):
+            self.text.append(f"{LOST_PATH_BANNER}\n", style=BANNER_STYLE)
         if self.match.path is not None and not self.match.absent:
             return
         if self.match.path is None:
@@ -237,6 +265,24 @@ class _EntryRenderer:
             self.text.append(f"{word}: absent\n", style=BANNER_STYLE)
         if self.match.path is None and self.match.etymology:
             self.text.append(f"{ETYMOLOGY_BANNER}\n", style=FOUND_STYLE)
+
+    def _on_page(self, path: tuple[int, ...]) -> bool:
+        """
+        Tell whether `path` names a sense of the entry.
+
+        Args:
+            path: Child indexes from the top of the sense tree.
+
+        Returns:
+            ``True`` when every index is in range.
+
+        """
+        senses = self.entry.senses
+        for index in path:
+            if not 0 <= index < len(senses):
+                return False
+            senses = senses[index].children
+        return True
 
     def _senses(
         self, senses: Sequence[BTSense], prefix: tuple[int, ...], depth: int
@@ -313,7 +359,8 @@ class _EntryRenderer:
         """
         self.text.append(pad)
         if example.original_lang:
-            self.text.append(f"{example.original_lang} ", style=LANG_STYLE)
+            lang = LANGUAGE_LABELS.get(example.original_lang, example.original_lang)
+            self.text.append(f"{lang} ", style=LANG_STYLE)
         self._inlines(example.original)
         self.text.append("\n")
         if example.translation:
@@ -353,7 +400,9 @@ class _EntryRenderer:
         Append `run`, underlining whole-word occurrences of the query words.
 
         Letter runs are folded one at a time, so the spans always line up
-        with the characters of `run` however folding changes lengths.
+        with the characters of `run` however folding changes lengths. A
+        combining mark belongs to its letter's run, so a decomposed (NFD)
+        word is one word, as the sense matcher sees it.
 
         Args:
             run: The text to append.
@@ -364,7 +413,7 @@ class _EntryRenderer:
         """
         marked = self.words if words is None else words
         plain: list[str] = []
-        for is_letters, chars in groupby(run, key=str.isalpha):
+        for is_letters, chars in groupby(run, key=_is_word_char):
             piece = "".join(chars)
             if is_letters and fold_text(piece) in marked:
                 self._flush(plain, style)

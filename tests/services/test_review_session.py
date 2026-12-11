@@ -138,6 +138,7 @@ def test_skip_survives_a_re_keyed_row(tmp_path: Path) -> None:
     session.skip()
     edited = a.replace("lorem", "LOREM", 1)
     rekeyed = _row(edited, 700, origin_raw_line=a, origin_offset=700)
+    session.data_file.write_text(f"{edited}\n{b}\n", encoding="utf-8")
     _save_ledger(tmp_path, [rekeyed, _row(b, 700)])
     assert session.skipped == 1
     assert session.remaining == 1
@@ -815,3 +816,62 @@ def test_skipped_counts_only_skips_still_in_the_ledger(tmp_path: Path) -> None:
     assert session.skipped == 0
     assert session.remaining == 1
     assert session.completed + session.skipped + session.remaining == len(rows)
+
+
+def test_back_after_a_cross_line_skip_keeps_the_saved_count(tmp_path: Path) -> None:
+    raw = _line("alpha", [300, 1200], length=2000)
+    other = _line("beta", [700])
+    session = _session(
+        tmp_path, [raw, other], [_row(raw, 300), _row(raw, 1200), _row(other, 700)]
+    )
+    first = session.current
+    assert first is not None
+    assert session.save(_fix(first.snippet)).ok
+    second = session.current
+    assert second is not None
+    assert (second.position, second.line_flags) == (2, 2)
+    session.skip()
+    moved = session.current
+    assert moved is not None
+    assert moved.failures[0].raw_line == other
+    assert session.back()
+    restored = session.current
+    assert restored is not None
+    assert restored.failures[0].raw_line == second.failures[0].raw_line
+    assert (restored.position, restored.line_flags) == (2, 2)
+
+
+def test_skipped_ignores_rows_whose_line_left_the_file(tmp_path: Path) -> None:
+    a, b = _line("alpha", [700]), _line("beta", [700])
+    session = _session(tmp_path, [a, b], [_row(a, 700), _row(b, 700)])
+    session.skip()
+    assert session.skipped == 1
+    # Something rewrote the alpha line behind the ledger's back (a half-save).
+    session.data_file.write_text(f"{_fix(a)}\n{b}\n", encoding="utf-8")
+    os.utime(session.data_file, ns=(1, 1))
+    assert session.skipped == 0
+    assert session.remaining == 1
+
+
+def test_a_failed_ledger_write_resets_the_window(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    raw = _line("alpha", [700])
+    other = _line("beta", [700])
+    session = _session(tmp_path, [raw, other], [_row(raw, 700), _row(other, 700)])
+    session.toggle_whole_line()
+    step = session.current
+    assert step is not None
+    assert step.snippet == raw
+
+    def boom(*_args: object) -> None:
+        msg = "disk full"
+        raise OSError(msg)
+
+    monkeypatch.setattr(ledger, "_save_ledger", boom)
+    with pytest.raises(LedgerWriteFailed):
+        session.save(_fix(step.snippet), expected=step)
+    nxt = session.current
+    assert nxt is not None
+    assert nxt.failures[0].raw_line == other
+    assert nxt.snippet != other

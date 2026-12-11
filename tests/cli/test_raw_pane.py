@@ -113,17 +113,34 @@ def test_no_offsets_shows_the_head_and_folds_the_rest() -> None:
     raw, _ = _line(prefix=500, suffix=100)
     text = render_raw(raw, FLAG, [])
     assert text.plain.startswith(raw[:140])
-    assert f"{len(raw) - 140} chars folded" in text.plain
-    assert folded_count(raw, [], FLAG) == len(raw) - 140
+    assert f"{len(raw) - 140 - len('@key')} chars folded" in text.plain
+    assert folded_count(raw, [], FLAG) == len(raw) - 140 - len("@key")
     assert not any(_as_style(s).reverse for s in text.spans)
 
 
 def test_flag_in_the_head_folds_only_after_its_zone() -> None:
     raw, offset = _line(prefix=20, suffix=900)
-    assert folded_count(raw, [offset], FLAG) == len(raw) - (offset + len(FLAG) + 200)
+    key = len("@key")
+    assert folded_count(raw, [offset], FLAG) == (
+        len(raw) - (offset + len(FLAG) + 200) - key
+    )
     text = render_raw(raw, FLAG, [offset])
     assert text.plain.startswith(raw[: offset + len(FLAG) + 200])
     assert text.plain.count("chars folded") == 1
+
+
+def test_the_trailing_record_key_stays_visible_on_a_long_line() -> None:
+    raw, offset = _line(prefix=20, suffix=2000, key="aefdyne")
+    text = render_raw(raw, FLAG, [offset])
+    assert text.plain.endswith("⟫@aefdyne")
+    start = len(text.plain) - len("aefdyne")
+    assert any(s.dim for s in _spans_for(text, start, len(text.plain)))
+
+
+def test_a_line_with_one_at_sign_has_no_record_key_zone() -> None:
+    raw = "head@" + "a" * 2000 + FLAG
+    offset = raw.index(FLAG)
+    assert folded_count(raw, [offset], FLAG) == offset - 200 - 140
 
 
 def test_overlapping_zones_form_one_visible_stretch() -> None:
@@ -143,7 +160,7 @@ def test_separate_zones_get_their_own_counts() -> None:
     total = folded_count(raw, offsets, FLAG)
     text = render_raw(raw, FLAG, offsets)
     assert text.plain.count("chars folded") == 3
-    assert total == (502 - 140) + (1411 - 911) + (len(raw) - 1820)
+    assert total == (502 - 140) + (1411 - 911) + (len(raw) - len("@k") - 1820)
     # Every marker count appears and the counts add up to the total.
     markers = [
         int(part.split("⟪")[1].split(" chars")[0])

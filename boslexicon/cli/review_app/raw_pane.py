@@ -14,7 +14,11 @@ Fold rules
   occurrence spans ``len(flag)`` characters) is shown.
 * Every remaining stretch is replaced by one marker carrying its own count;
   :func:`folded_count` is the sum of those counts.
-* With no offsets only the head is shown and the rest of the line is folded.
+* The trailing record key (the text after a last ``@`` that is not the
+  first, at most :data:`RECORD_KEY_CHARS` long) is always shown, so a long
+  line with an early flag still ends with its key.
+* With no offsets only the head (and the record key) is shown and the rest
+  of the line is folded.
 * A tag (``<I>``, ``</B>``, ``<FONT size=2>``) that would be cut by a fold
   boundary is kept whole: the fold shrinks so the tag stays fully visible. A
   tag lying wholly inside a folded stretch is folded with it. No style span
@@ -36,6 +40,9 @@ if TYPE_CHECKING:
 
 #: Characters always shown at the start of a folded line.
 HEAD_CHARS = 140
+
+#: The longest trailing ``@key`` kept visible on a folded line.
+RECORD_KEY_CHARS = 64
 
 #: Default distance (in characters) around a flag that is never folded.
 DEFAULT_FOLD_DISTANCE = 200
@@ -161,6 +168,8 @@ class _FoldPlanner:
         self.fold_distance = fold_distance
         #: The line's tag index.
         self.tags = tags
+        #: Where the trailing ``@key`` starts, or ``None`` when not shown.
+        self.key_at: int | None = None
 
     def visible_zones(self) -> list[tuple[int, int]]:
         """
@@ -171,6 +180,8 @@ class _FoldPlanner:
 
         """
         zones = [(0, min(HEAD_CHARS, self.length))]
+        if self.key_at is not None:
+            zones.append((self.key_at, self.length))
         for offset in self.offsets:
             start = max(0, offset - self.fold_distance)
             end = min(self.length, offset + self.width + self.fold_distance)
@@ -210,6 +221,34 @@ class _FoldPlanner:
             if start < end:
                 folds.append((start, end))
         return folds
+
+
+def _planner(
+    raw_line: str,
+    offsets: Sequence[int],
+    flag: str,
+    fold_distance: int,
+    tags: _TagIndex,
+) -> _FoldPlanner:
+    """
+    Build the fold planner for a line, with its trailing record key kept.
+
+    Args:
+        raw_line: The raw line.
+        offsets: Flag occurrence offsets.
+        flag: The flag text.
+        fold_distance: Characters around a flag that stay visible.
+        tags: The line's tag index.
+
+    Returns:
+        The planner.
+
+    """
+    planner = _FoldPlanner(len(raw_line), offsets, flag, fold_distance, tags)
+    key_at = raw_line.rfind("@")
+    if key_at > raw_line.find("@") and len(raw_line) - key_at <= RECORD_KEY_CHARS:
+        planner.key_at = key_at
+    return planner
 
 
 def _styled(raw_line: str, flag: str, offsets: Sequence[int], tags: _TagIndex) -> Text:
@@ -273,7 +312,7 @@ def render_raw(
     text = _styled(raw_line, flag, offsets, tags)
     if expanded:
         return text
-    folds = _FoldPlanner(len(raw_line), offsets, flag, fold_distance, tags).folds()
+    folds = _planner(raw_line, offsets, flag, fold_distance, tags).folds()
     if not folds:
         return text
     cuts = [point for fold in folds for point in fold]
@@ -307,7 +346,5 @@ def folded_count(
         The sum of the counts shown in every fold marker.
 
     """
-    planner = _FoldPlanner(
-        len(raw_line), offsets, flag, fold_distance, _TagIndex(raw_line)
-    )
+    planner = _planner(raw_line, offsets, flag, fold_distance, _TagIndex(raw_line))
     return sum(end - start for start, end in planner.folds())

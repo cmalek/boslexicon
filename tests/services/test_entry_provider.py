@@ -225,6 +225,7 @@ def test_lookup_failure_of_any_kind_is_a_problem(tmp_path, error):
     view = provider.lookup(row, "gehende")
     assert view.entries == ()
     assert view.problem == PROBLEM_LOOKUP_FAILED == "lookup failed"
+    assert view.detail == str(error)
     (stored,) = failures_for(tmp_path / "state", FLAG)
     assert stored.entry_ids == ()
 

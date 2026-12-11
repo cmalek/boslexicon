@@ -62,6 +62,8 @@ class EntryView:
             of :data:`PROBLEMS`.
         scores: One match score per entry, in the same order: the share of
             the entry's words the raw line holds. Empty without entries.
+        detail: Why the problem happened, such as the lookup's error text,
+            or ``None`` when there is nothing to add to `problem`.
 
     """
 
@@ -73,6 +75,8 @@ class EntryView:
     problem: str | None
     #: One match score per entry, same order as `entries`.
     scores: tuple[float, ...] = ()
+    #: Why the problem happened, or ``None``.
+    detail: str | None = None
 
     @property
     def close_call(self) -> bool:
@@ -201,18 +205,19 @@ class EntryProvider:
             OSError: The ledger could not be written after ids were found.
 
         Returns:
-            :meth:`for_row` of the updated row; ``"lookup failed"`` when
-            the search failed, ``"no entry found"`` (nothing written) when
+            :meth:`for_row` of the updated row; ``"lookup failed"`` with
+            the error text as ``detail`` when the search failed,
+            ``"no entry found"`` (nothing written) when
             no page's headword matched.
 
         """
         try:
             ids = self._lookup.find(headword, key=key)
-        except Exception:  # noqa: BLE001
+        except Exception as exc:  # noqa: BLE001
             # Deliberately broad: besides LookupFailed, find() can let
             # OSError (cache write) or UnicodeDecodeError escape, and an
             # uncaught error on the worker thread would take the screen down.
-            return EntryView((), (), PROBLEM_LOOKUP_FAILED)
+            return EntryView((), (), PROBLEM_LOOKUP_FAILED, detail=str(exc))
         if not ids:
             return EntryView((), (), PROBLEM_NO_ENTRY_FOUND)
         set_entry_ids(self._state_dir, failure.instance, ids)
