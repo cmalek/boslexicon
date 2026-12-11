@@ -179,6 +179,8 @@ class TestReviewCommand:
         # The parser carries the abbreviation services from the settings.
         assert isinstance(parser, BTEntryParser)
         assert parser._untagged is not None
+        # ... and the ge- stems of the data file it edits.
+        assert parser._ge_lexicon._data_file == data_file
 
     def test_review_help_no_longer_claims_it_never_fetches(self, runner):
         """The help says a lookup happens only on F5."""
@@ -238,6 +240,7 @@ class TestLinkEntriesCommand:
             def __init__(self, parser, *, cache_dir, state_dir):
                 seen["init"] = (cache_dir, state_dir)
                 seen["untagged_rule"] = parser._untagged is not None
+                seen["ge_lexicon"] = parser._ge_lexicon is not None
 
             def unlinked(self, _flag):
                 return 5
@@ -286,6 +289,7 @@ class TestLinkEntriesCommand:
         assert seen == {
             "init": (cache_dir, state_dir),
             "untagged_rule": True,
+            "ge_lexicon": True,
             "flag": "UNCERTAIN",
         }
         assert lines == [summary]

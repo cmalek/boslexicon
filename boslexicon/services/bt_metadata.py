@@ -226,6 +226,29 @@ class MetadataReader:
         )
         return [self._oe.to_macrons(collapsed_text(span)) for span in spans]
 
+    def oe_forms(self) -> list[str]:
+        """
+        Read the entry's Old English forms as the page prints them.
+
+        Returns:
+            Unconverted, in page order: the headword, each grammar variant's
+            full form and text, the derived forms, and the linked and similar
+            headwords. The evidence for reading ``ge`` + acuted vowel.
+
+        """
+        variant = has_class("variant")
+        derived = has_class("btd--entry-derived-form")
+        linked = has_class("btd--entry-linked")
+        headword = has_class("btd--entry-headword")
+        forms = [collapsed_text(e) for e in self._root.xpath(f"//h1[{headword}]")]
+        for span in self._root.xpath(f"//span[{variant}]"):
+            forms += [span.get("data-full") or "", collapsed_text(span)]
+        forms += [collapsed_text(e) for e in self._root.xpath(f"//span[{derived}]")]
+        forms += [
+            collapsed_text(a) for a in self._root.xpath(f"//section[{linked}]//a")
+        ]
+        return forms
+
     def _entry_ref(self, href: str, headword: str | None) -> BTEntryRef | None:
         """
         Build a reference to another entry from a link.

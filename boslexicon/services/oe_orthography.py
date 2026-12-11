@@ -21,6 +21,14 @@ from __future__ import annotations
 
 import re
 import unicodedata
+from typing import TYPE_CHECKING
+
+from .ge_stem_matcher import GeStemMatcher
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping
+
+    from ..models.ge_prefix import GeStem
 
 #: Acuted vowel to macron vowel, both cases. ``ǽ`` becomes ``ǣ``.
 ACUTE_TO_MACRON = str.maketrans(
@@ -54,29 +62,73 @@ _SECOND_UNMARKED = str.maketrans(
 #: in any mix of cases, with the acute on the second vowel.
 _SITE_DIPHTHONG = re.compile(r"([eE][áÁóÓ]|[iI][óÓéÉ])")
 
+#: A whole word that begins ``ge`` + acuted ``á`` or ``ó``, unhyphenated.
+_GE_WORD = re.compile(r"(?<![^\W\d_])[gG][eE][áÁóÓ][^\W\d_]*")
+
 
 class OEOrthography:
     """
     Convert acute-accent Old English spelling to macron spelling.
 
-    Stateless: one instance can be shared. The caller decides which text is
+    Immutable: one instance can be shared. The caller decides which text is
     Old English and passes only that.
 
-    The diphthong rule is purely orthographic. A prefix followed by an acuted
-    vowel that the site writes unhyphenated (``ge`` + ``á`` in ``geáhnode``)
-    looks like the diphthong ``eá`` and becomes ``gēahnode``; the rule does not
-    try to tell the two apart.
+    The site writes a prefixed word without its hyphen in running text, so
+    ``ge`` + ``á`` in ``geáhnode`` looks like the diphthong ``eá``. Without
+    evidence such a word is read as the diphthong (``gēahnode``). An instance
+    bound to known ``ge-`` stems by :meth:`with_ge_stems` reads a word that
+    matches one as the prefix and a long vowel (``geāhnode``), and leaves
+    ``geár`` as ``gēar``; see ``doc/source/adr/0006-*.rst``.
+
+    Keyword Args:
+        ge_stems: Folded stems known to follow ``ge-`` with a long vowel.
+        matcher: Matches a word against them; a default one when ``None``.
 
     """
+
+    def __init__(
+        self,
+        *,
+        ge_stems: Mapping[str, GeStem] | None = None,
+        matcher: GeStemMatcher | None = None,
+    ) -> None:
+        """
+        Hold the ``ge-`` stem evidence, if any.
+
+        Keyword Args:
+            ge_stems: The stems, or ``None`` to read every ``ge`` + ``á``
+                as the diphthong.
+            matcher: The stem matcher, or ``None`` for a default one.
+
+        """
+        #: Folded stems known to follow ``ge-`` with a long vowel.
+        self._ge_stems = ge_stems or {}
+        #: Tells whether a word matches one of the stems.
+        self._matcher = matcher or GeStemMatcher()
+
+    def with_ge_stems(self, ge_stems: Mapping[str, GeStem]) -> OEOrthography:
+        """
+        Make a converter that uses ``ge-`` stem evidence.
+
+        Args:
+            ge_stems: Folded stems to their evidence, strongest first.
+
+        Returns:
+            A new converter with these stems and the same matcher.
+
+        """
+        return OEOrthography(ge_stems=ge_stems, matcher=self._matcher)
 
     def to_macrons(self, text: str) -> str:
         """
         Convert Old English `text` from acutes to macrons.
 
-        A long diphthong (``eá``, ``ió``, ``eó``, ``ié``) is converted first, to
-        a macron on its first vowel and the case of each letter kept. Every
-        other acuted vowel then becomes its macron. Marks other than the acute
-        are left as they are. Converting twice gives the same result.
+        A word ``ge`` + ``á``/``ó`` that matches a known ``ge-`` stem is read
+        as the prefix and a long vowel first. A long diphthong (``eá``,
+        ``ió``, ``eó``, ``ié``) is converted next, to a macron on its first
+        vowel and the case of each letter kept. Every other acuted vowel then
+        becomes its macron. Marks other than the acute are left as they are.
+        Converting twice gives the same result.
 
         Args:
             text: Old English text, composed or decomposed.
@@ -86,6 +138,8 @@ class OEOrthography:
 
         """
         composed = unicodedata.normalize("NFC", text)
+        if self._ge_stems:
+            composed = _GE_WORD.sub(self._ge_prefix, composed)
         swapped = _SITE_DIPHTHONG.sub(self._swap_diphthong, composed)
         return unicodedata.normalize("NFC", swapped.translate(ACUTE_TO_MACRON))
 
@@ -165,6 +219,24 @@ class OEOrthography:
         if start < len(text):
             segments.append((text[start:], depth > 0))
         return segments
+
+    def _ge_prefix(self, match: re.Match[str]) -> str:
+        """
+        Mark the long vowel after ``ge`` when the word matches a stem.
+
+        Args:
+            match: A word that begins ``ge`` + ``á`` or ``ó``.
+
+        Returns:
+            The word with that vowel's acute made a macron, so the diphthong
+            rule no longer sees ``eá``; the word unchanged when no stem
+            matches.
+
+        """
+        word = match.group()
+        if self._matcher.match(word, self._ge_stems) is None:
+            return word
+        return word[:2] + word[2].translate(ACUTE_TO_MACRON) + word[3:]
 
     @staticmethod
     def _swap_diphthong(match: re.Match[str]) -> str:

@@ -31,3 +31,13 @@ def test_services_are_built_once(tmp_path: Path) -> None:
     )
     assert resources.abbreviations is resources.abbreviations
     assert resources.source_languages.index is resources.abbreviations
+
+
+def test_entry_parser_reads_ge_stems_from_the_data_file(tmp_path: Path) -> None:
+    data_file = tmp_path / "oe_bt.txt"
+    data_file.write_text("x@<B>ge-āhnian,</B> To own@x\n", encoding="utf-8")
+    resources = LexiconResources(Settings())
+    parser = resources.entry_parser(data_file)
+    assert parser._ge_lexicon is not None
+    assert "ahnian" in parser._ge_lexicon.stems
+    assert resources.entry_parser()._ge_lexicon is None

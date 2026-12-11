@@ -330,7 +330,7 @@ def review(
             cache_dir=ctx.obj["cache_dir"],
             wait_seconds=ctx.obj["wait_seconds"],
             user_agent=ctx.obj["user_agent"],
-            parser=LexiconResources(ctx.obj["settings"]).entry_parser(),
+            parser=LexiconResources(ctx.obj["settings"]).entry_parser(data_file),
         )
     except LockHeld as exc:
         print_error(str(exc))
@@ -368,7 +368,8 @@ def link_entries(
         one summary line.
 
     """  # noqa: D301 - click cuts the help at a real form feed, not at r"\f"
-    parser = LexiconResources(ctx.obj["settings"]).entry_parser()
+    resources = LexiconResources(ctx.obj["settings"])
+    parser = resources.entry_parser(default_data_file())
     backfill = EntryBackfill(
         parser, cache_dir=ctx.obj["cache_dir"], state_dir=state_dir
     )

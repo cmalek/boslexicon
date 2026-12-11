@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING
 
 from .abbreviation_index import AbbreviationIndex
 from .bt_parser import BTEntryParser
+from .ge_prefix_lexicon import GePrefixLexicon
 from .source_language import SourceLanguageClassifier
 
 if TYPE_CHECKING:
@@ -104,16 +105,23 @@ class LexiconResources:
         """
         return SourceLanguageClassifier(self.abbreviations, self.languages_file)
 
-    def entry_parser(self) -> BTEntryParser:
+    def entry_parser(self, data_file: Path | None = None) -> BTEntryParser:
         """
         Build an entry parser that uses the abbreviation services.
 
+        Args:
+            data_file: The dictionary text file whose ``ge-`` + long-vowel
+                headwords tell the prefix from a diphthong, or ``None`` to
+                use only each entry's own forms.
+
         Returns:
             A parser that converts an untagged example only when nothing in
-            its text marks it as not Old English.
+            its text marks it as not Old English, and reads ``ge`` + ``á``
+            with the stems of `data_file`.
 
         """
         return BTEntryParser(
             abbreviations=self.abbreviations,
             source_languages=self.source_languages,
+            ge_lexicon=GePrefixLexicon(data_file) if data_file else None,
         )

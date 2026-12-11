@@ -19,11 +19,13 @@ from .bt_markup import IGNORED_CLASSES, MAPPED_CLASSES, BTParseError
 from .bt_metadata import MetadataReader
 from .bt_regions import MissingRegionError, RegionReader
 from .bt_senses import SenseReader
+from .ge_prefix_lexicon import GeStemCollector
 from .oe_orthography import OEOrthography
 from .untagged_examples import UntaggedExampleRule
 
 if TYPE_CHECKING:
     from .abbreviation_index import AbbreviationIndex
+    from .ge_prefix_lexicon import GePrefixLexicon
     from .source_language import SourceLanguageClassifier
 
 __all__ = [
@@ -48,20 +50,28 @@ class BTEntryParser:
             an example without a language tag is converted to macrons only
             when nothing in its text marks it as not Old English; without
             them every untagged example is converted.
+        ge_lexicon: The ``ge-`` + long-vowel stems of the data file. A word
+            ``ge`` + ``á``/``ó`` is read as the prefix and a long vowel when
+            it matches one of these or a ``ge-`` form of the same entry;
+            otherwise as the diphthong.
 
     """
 
     #: Reads the regions ``resolve`` compares. Stateless, so shared.
     _regions = RegionReader()
 
-    #: Spells Old English text with macrons. Stateless, so shared.
+    #: Spells Old English text with macrons when no ``ge-`` stems are known.
     _orthography = OEOrthography()
+
+    #: Reads the ``ge-`` stems of one entry's forms. Stateless, so shared.
+    _ge_collector = GeStemCollector()
 
     def __init__(
         self,
         *,
         abbreviations: AbbreviationIndex | None = None,
         source_languages: SourceLanguageClassifier | None = None,
+        ge_lexicon: GePrefixLexicon | None = None,
     ) -> None:
         """
         Build the untagged-example rule when both services are given.
@@ -69,8 +79,12 @@ class BTEntryParser:
         Keyword Args:
             abbreviations: The abbreviations list, or ``None``.
             source_languages: The source-language classifier, or ``None``.
+            ge_lexicon: The data file's ``ge-`` stems, or ``None`` for the
+                entry's own evidence only.
 
         """
+        #: The data file's ``ge-`` stems, or ``None``.
+        self._ge_lexicon = ge_lexicon
         #: Decides whether an untagged example is Old English, or ``None``.
         self._untagged = (
             UntaggedExampleRule(abbreviations, source_languages)
@@ -115,12 +129,13 @@ class BTEntryParser:
             msg = f"entry {entry_id}: not an HTML page"
             raise BTParseError(msg) from exc
         warnings: list[str] = []
-        meta = MetadataReader(root, entry_id, warnings, self._orthography)
+        orthography = self._orthography_for(root, entry_id)
+        meta = MetadataReader(root, entry_id, warnings, orthography)
         headword = meta.headword()
         body = meta.body()
-        senses = SenseReader(
-            warnings, self._orthography, untagged=self._untagged
-        ).read(body)
+        senses = SenseReader(warnings, orthography, untagged=self._untagged).read(
+            body
+        )
         linked, similar = meta.cross_references()
         meta.warn_unknown_sections()
         previous, following = meta.navigation()
@@ -143,3 +158,25 @@ class BTEntryParser:
             regions=self._regions.read(document),
             warnings=warnings,
         )
+
+    def _orthography_for(self, root: html.HtmlElement, entry_id: str) -> OEOrthography:
+        """
+        Make the converter for one page, with its ``ge-`` stem evidence.
+
+        Args:
+            root: The parsed page.
+            entry_id: The entry id.
+
+        Returns:
+            The shared converter when no ``ge-`` stem is known, else one
+            bound to the entry's own stems and then the data file's.
+
+        """
+        forms = MetadataReader(root, entry_id, []).oe_forms()
+        stems = dict(self._ge_collector.collect(forms))
+        if self._ge_lexicon is not None:
+            for stem, evidence in self._ge_lexicon.stems.items():
+                stems.setdefault(stem, evidence)
+        if not stems:
+            return self._orthography
+        return self._orthography.with_ge_stems(stems)
