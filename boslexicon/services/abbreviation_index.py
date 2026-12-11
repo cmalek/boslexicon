@@ -14,7 +14,7 @@ import html
 import json
 import re
 import unicodedata
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 from ..models.abbreviation import Abbreviation, AttributionMatch, SourceLanguage
 from .folding import ASCII_KEY_FOLD, fold_text
@@ -108,6 +108,38 @@ def fold_abbreviation(text: str) -> str:
     return "".join(folded.split()).rstrip(".;,")
 
 
+class LexiconDataError(ValueError):
+    """A lexicon data file is missing or not in the shape it must have."""
+
+
+def read_json(path: Path, kind: type, what: str) -> object:
+    """
+    Read a JSON data file whose top level must be of one type.
+
+    Args:
+        path: The file.
+        kind: ``list`` or ``dict``, the type its top level must be.
+        what: What the file should hold, for the message.
+
+    Raises:
+        LexiconDataError: The file cannot be read, is not JSON, or its top
+            level is not `kind`; the message names the file.
+
+    Returns:
+        The parsed JSON.
+
+    """
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        msg = f"{path}: cannot read {what}: {exc}"
+        raise LexiconDataError(msg) from exc
+    if not isinstance(raw, kind):
+        msg = f"{path}: expected {what}, found JSON {type(raw).__name__}"
+        raise LexiconDataError(msg)
+    return raw
+
+
 class AbbreviationIndex:
     """
     The abbreviations list, loaded once and folded for lookup.
@@ -119,6 +151,9 @@ class AbbreviationIndex:
         path: The JSON file of records with ``heading``, ``spellings`` and
             ``text``; their HTML entities are unescaped on loading.
 
+    Raises:
+        LexiconDataError: The file is missing or malformed.
+
     """
 
     def __init__(self, path: Path) -> None:
@@ -128,11 +163,23 @@ class AbbreviationIndex:
         Args:
             path: The abbreviations JSON file.
 
+        Raises:
+            LexiconDataError: The file is missing, not JSON, not a list, or
+                holds an item that is not an object with a ``heading``.
+
         """
-        raw = json.loads(path.read_text(encoding="utf-8"))
+        raw = cast(
+            "list[object]", read_json(path, list, "a JSON list of abbreviation records")
+        )
+        items: list[dict[str, object]] = []
+        for position, item in enumerate(raw):
+            if not isinstance(item, dict) or "heading" not in item:
+                msg = f"{path}: record {position} is not an object with a heading"
+                raise LexiconDataError(msg)
+            items.append(item)
         #: Every record, in file order.
         self.records: tuple[Abbreviation, ...] = tuple(
-            self._record(position, item) for position, item in enumerate(raw)
+            self._record(position, item) for position, item in enumerate(items)
         )
         #: Folded heading or spelling to the records that carry it.
         self._keys: dict[str, list[Abbreviation]] = {}

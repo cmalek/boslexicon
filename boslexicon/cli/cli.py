@@ -5,6 +5,7 @@ import os
 import sys
 from importlib.metadata import Distribution
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import click
 from rich.table import Table
@@ -18,11 +19,15 @@ from ..reconcile.resolve import (
     default_state_dir,
     run_resolve,
 )
+from ..services.abbreviation_index import LexiconDataError
 from ..services.entry_backfill import EntryBackfill
 from ..services.lexicon_resources import LexiconResources
 from ..settings import Settings
 from .review_app import run_review
 from .utils import console, print_error, print_info
+
+if TYPE_CHECKING:
+    from ..services.bt_parser import BTEntryParser
 
 
 @click.group()
@@ -173,17 +178,25 @@ def expand(ctx: click.Context, abbreviation: str) -> None:
         abbreviation: The abbreviation, in any printed variant.
 
     Side Effects:
-        Prints JSON to stdout, or an error and exits 1 when nothing matches.
+        Prints JSON to stdout and any override warnings to stderr; prints
+        an error to stderr and exits 1 when nothing matches or a data file
+        is malformed.
 
     """  # noqa: D301 - click cuts the help at a real form feed, not at r"\f"
     lexicon: LexiconResources = ctx.obj["lexicon"]
-    records = lexicon.abbreviations.lookup(abbreviation)
+    try:
+        records = lexicon.abbreviations.lookup(abbreviation)
+        classifier = lexicon.source_languages
+    except LexiconDataError as exc:
+        raise click.ClickException(str(exc)) from exc
+    for warning in classifier.warnings:
+        click.echo(f"warning: {warning}", err=True)
     if not records:
-        click.echo(f"no abbreviation matches {abbreviation!r}")
+        click.echo(f"no abbreviation matches {abbreviation!r}", err=True)
         sys.exit(1)
     out = []
     for record in records:
-        verdict = lexicon.source_languages.verdict(record)
+        verdict = classifier.verdict(record)
         out.append(
             {
                 "heading": record.heading,
@@ -198,6 +211,28 @@ def expand(ctx: click.Context, abbreviation: str) -> None:
     click.echo(
         json.dumps({"matches": len(out), "records": out}, ensure_ascii=False, indent=2)
     )
+
+
+def _entry_parser(ctx: click.Context, data_file: Path) -> BTEntryParser:
+    """
+    Build the entry parser from the settings, as a clean error when a lexicon
+    data file is malformed.
+
+    Args:
+        ctx: The click context; its ``settings`` locate the data files.
+        data_file: The dictionary text file of the ``ge-`` stems.
+
+    Raises:
+        click.ClickException: A lexicon data file is missing or malformed.
+
+    Returns:
+        The parser.
+
+    """
+    try:
+        return LexiconResources(ctx.obj["settings"]).entry_parser(data_file)
+    except LexiconDataError as exc:
+        raise click.ClickException(str(exc)) from exc
 
 
 @cli.group()
@@ -330,7 +365,7 @@ def review(
             cache_dir=ctx.obj["cache_dir"],
             wait_seconds=ctx.obj["wait_seconds"],
             user_agent=ctx.obj["user_agent"],
-            parser=LexiconResources(ctx.obj["settings"]).entry_parser(data_file),
+            parser=_entry_parser(ctx, data_file),
         )
     except LockHeld as exc:
         print_error(str(exc))
@@ -368,8 +403,7 @@ def link_entries(
         one summary line.
 
     """  # noqa: D301 - click cuts the help at a real form feed, not at r"\f"
-    resources = LexiconResources(ctx.obj["settings"])
-    parser = resources.entry_parser(default_data_file())
+    parser = _entry_parser(ctx, default_data_file())
     backfill = EntryBackfill(
         parser, cache_dir=ctx.obj["cache_dir"], state_dir=state_dir
     )

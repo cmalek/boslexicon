@@ -10,6 +10,7 @@ service once.
 
 from __future__ import annotations
 
+import logging
 from functools import cached_property
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -18,6 +19,9 @@ from .abbreviation_index import AbbreviationIndex
 from .bt_parser import BTEntryParser
 from .ge_prefix_lexicon import GePrefixLexicon
 from .source_language import SourceLanguageClassifier
+
+#: Where the override warnings of a parser's classifier are logged.
+logger = logging.getLogger(__name__)
 
 if TYPE_CHECKING:
     from ..settings import Settings
@@ -119,7 +123,16 @@ class LexiconResources:
             its text marks it as not Old English, and reads ``ge`` + ``á``
             with the stems of `data_file`.
 
+        Raises:
+            LexiconDataError: A lexicon data file is missing or malformed.
+
+        Side Effects:
+            Logs each warning of the source-language classifier (such as an
+            override that matches no heading) once.
+
         """
+        for warning in self.source_languages.warnings:
+            logger.warning(warning)
         return BTEntryParser(
             abbreviations=self.abbreviations,
             source_languages=self.source_languages,

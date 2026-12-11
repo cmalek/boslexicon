@@ -82,3 +82,37 @@ def test_no_match_exits_1(runner: CliRunner, files: list[str]) -> None:
     result = runner.invoke(cli, [*files, "Zzz."])
     assert result.exit_code == 1
     assert "Zzz." in result.output
+
+
+def test_no_match_message_goes_to_stderr(runner: CliRunner, files: list[str]) -> None:
+    result = runner.invoke(cli, [*files, "Zzz."])
+    assert result.exit_code == 1
+    assert "no abbreviation matches" in result.stderr
+    assert "no abbreviation matches" not in result.stdout
+
+
+def test_broken_abbreviations_file_is_a_clean_error(
+    runner: CliRunner, tmp_path: Path
+) -> None:
+    broken = tmp_path / "broken.json"
+    broken.write_text("{not json", encoding="utf-8")
+    args = ["abbreviations", "--abbreviations-file", str(broken), "expand", "Orm."]
+    result = runner.invoke(cli, args)
+    assert result.exit_code != 0
+    assert isinstance(result.exception, SystemExit)
+    assert "broken.json" in result.stderr
+
+
+def test_override_for_no_heading_is_warned_on_stderr(
+    runner: CliRunner, tmp_path: Path
+) -> None:
+    abbreviations = tmp_path / "abbreviations.json"
+    abbreviations.write_text(json.dumps(RECORDS), encoding="utf-8")
+    languages = tmp_path / "languages.json"
+    languages.write_text(json.dumps({"Nope.": "oe"}), encoding="utf-8")
+    args = ["abbreviations", "--abbreviations-file", str(abbreviations)]
+    args += ["--languages-file", str(languages), "expand", "Orm."]
+    result = runner.invoke(cli, args)
+    assert result.exit_code == 0, result.output
+    assert "'Nope.'" in result.stderr
+    assert json.loads(result.stdout)["matches"] == 2

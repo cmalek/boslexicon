@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING
 import pytest
 
 from boslexicon.models.abbreviation import SourceLanguage
-from boslexicon.services.abbreviation_index import AbbreviationIndex
+from boslexicon.services.abbreviation_index import AbbreviationIndex, LexiconDataError
 from boslexicon.services.source_language import SourceLanguageClassifier
 from boslexicon.settings import Settings
 
@@ -232,8 +232,28 @@ class TestOverrides:
         assert verdict.evidence == ("override",)
 
     def test_bad_override_language_is_an_error(self, tmp_path: Path) -> None:
-        with pytest.raises(ValueError, match="klingon"):
+        with pytest.raises(LexiconDataError, match="klingon") as error:
             _classifier(tmp_path, [("Orm.", "x")], overrides={"Orm.": "klingon"})
+        assert "languages" in str(error.value) or ".json" in str(error.value)
+
+    @pytest.mark.parametrize("content", ["[1, 2]", "{not json", '"oe"'])
+    def test_override_file_must_be_a_json_object(
+        self, tmp_path: Path, content: str
+    ) -> None:
+        path = tmp_path / "abbreviations.json"
+        path.write_text(json.dumps([{"heading": "Orm.", "text": "Ormulum."}]))
+        overrides = tmp_path / "bad-overrides.json"
+        overrides.write_text(content, encoding="utf-8")
+        with pytest.raises(LexiconDataError, match=r"bad-overrides\.json"):
+            SourceLanguageClassifier(AbbreviationIndex(path), overrides)
+
+    def test_override_for_no_heading_is_a_warning(self, tmp_path: Path) -> None:
+        classifier = _classifier(
+            tmp_path, [("Orm.", "Ormulum.")], overrides={"Orm.": "me", "Nope.": "oe"}
+        )
+        assert len(classifier.warnings) == 1
+        assert "'Nope.'" in classifier.warnings[0]
+        assert "matches no heading" in classifier.warnings[0]
 
     def test_missing_override_file_means_none(self, tmp_path: Path) -> None:
         path = tmp_path / "abbreviations.json"

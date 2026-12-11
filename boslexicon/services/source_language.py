@@ -11,15 +11,15 @@ of :mod:`boslexicon.services.source_language_rules`, and a few fallbacks.
 
 from __future__ import annotations
 
-import json
 import re
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 from ..models.abbreviation import (
     Abbreviation,
     SourceLanguage,
     SourceLanguageVerdict,
 )
+from .abbreviation_index import LexiconDataError, read_json
 from .language_names import language_name
 from .source_language_rules import KeywordRules
 
@@ -75,7 +75,8 @@ class SourceLanguageClassifier:
             file means no overrides.
 
     Raises:
-        ValueError: An override names an unknown language.
+        LexiconDataError: The overrides file is not a JSON object of heading
+            to a known language.
 
     """
 
@@ -90,13 +91,21 @@ class SourceLanguageClassifier:
             overrides_file: The overrides JSON file, or ``None``.
 
         Raises:
-            ValueError: An override names an unknown language.
+            LexiconDataError: The overrides file is malformed.
 
         """
         #: The abbreviations list the verdicts are about.
         self.index = index
         #: Heading to the language the user decided for it.
         self._overrides = self._read_overrides(overrides_file)
+        headings = {record.heading for record in index.records}
+        #: Problems worth telling the user that do not stop the run, such as
+        #: an override whose heading is in no record.
+        self.warnings: list[str] = [
+            f"{overrides_file}: override for {heading!r} matches no heading"
+            for heading in self._overrides
+            if heading not in headings
+        ]
         #: The keyword rules applied to descriptions.
         self._rules = KeywordRules()
         #: Verdicts already decided, by record position.
@@ -111,7 +120,8 @@ class SourceLanguageClassifier:
             path: The file, or ``None``.
 
         Raises:
-            ValueError: An override names an unknown language.
+            LexiconDataError: The file is not JSON, not an object, or names
+                an unknown language; the message names the file.
 
         Returns:
             Heading to language; empty when there is no file.
@@ -119,13 +129,16 @@ class SourceLanguageClassifier:
         """
         if path is None or not path.exists():
             return {}
-        raw = json.loads(path.read_text(encoding="utf-8"))
+        raw = cast(
+            "dict[str, object]",
+            read_json(path, dict, "a JSON object of heading to language"),
+        )
         known = {language.value for language in SourceLanguage}
         for heading, value in raw.items():
             if value not in known:
-                msg = f"override for {heading!r}: unknown language {value!r}"
-                raise ValueError(msg)
-        return {h.strip(): SourceLanguage(v) for h, v in raw.items()}
+                msg = f"{path}: override for {heading!r}: unknown language {value!r}"
+                raise LexiconDataError(msg)
+        return {h.strip(): SourceLanguage(str(v)) for h, v in raw.items()}
 
     def verdicts(self) -> list[SourceLanguageVerdict]:
         """

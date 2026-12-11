@@ -10,6 +10,7 @@ import pytest
 from boslexicon.models.abbreviation import Abbreviation
 from boslexicon.services.abbreviation_index import (
     AbbreviationIndex,
+    LexiconDataError,
     fold_abbreviation,
 )
 from boslexicon.settings import Settings
@@ -77,6 +78,21 @@ def index(tmp_path: Path) -> AbbreviationIndex:
     path = tmp_path / "abbreviations.json"
     path.write_text(json.dumps(RECORDS), encoding="utf-8")
     return AbbreviationIndex(path)
+
+
+class TestBadFile:
+    @pytest.mark.parametrize(
+        "content", ["{not json", '{"heading": "A."}', "[1]", '[{"text": "x"}]']
+    )
+    def test_invalid_file_names_the_file(self, tmp_path: Path, content: str) -> None:
+        path = tmp_path / "broken-abbreviations.json"
+        path.write_text(content, encoding="utf-8")
+        with pytest.raises(LexiconDataError, match=r"broken-abbreviations\.json"):
+            AbbreviationIndex(path)
+
+    def test_missing_file_names_the_file(self, tmp_path: Path) -> None:
+        with pytest.raises(LexiconDataError, match=r"gone\.json"):
+            AbbreviationIndex(tmp_path / "gone.json")
 
 
 class TestFold:

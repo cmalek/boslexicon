@@ -41,3 +41,16 @@ def test_entry_parser_reads_ge_stems_from_the_data_file(tmp_path: Path) -> None:
     assert parser._ge_lexicon is not None
     assert "ahnian" in parser._ge_lexicon.stems
     assert resources.entry_parser()._ge_lexicon is None
+
+
+def test_entry_parser_logs_override_warnings(tmp_path: Path, caplog) -> None:
+    path = tmp_path / "a.json"
+    path.write_text(json.dumps([{"heading": "Orm.", "text": "The Ormulum."}]))
+    languages = tmp_path / "languages.json"
+    languages.write_text(json.dumps({"Nope.": "oe"}))
+    resources = LexiconResources(
+        Settings(), abbreviations_file=path, languages_file=languages
+    )
+    with caplog.at_level("WARNING"):
+        resources.entry_parser()
+    assert [r.getMessage() for r in caplog.records if "Nope." in r.getMessage()]
