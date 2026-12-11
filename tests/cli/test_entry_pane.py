@@ -75,7 +75,7 @@ def test_expanded_shows_every_sense(gehende):
     plain = render_entry(gehende, match, expanded=True).plain
     assert "Hē becōm tō ānre birig" in plain
     assert "Dēaðe gehende" in plain
-    assert "gehendor ðurh cýððe" in plain
+    assert "gehendor ðurh cȳððe" in plain
     assert "(6 examples)" not in plain
 
 

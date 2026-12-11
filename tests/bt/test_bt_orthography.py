@@ -85,10 +85,18 @@ def test_example_translation_and_references_keep_their_acutes() -> None:
     assert example.references == ["Gú. 641"]
 
 
-def test_example_without_a_language_converts_only_its_oe_spans() -> None:
+def test_example_without_a_language_is_converted_like_an_oen_one() -> None:
+    # The site omits the language of some Old English quotations, so a lang-less
+    # example is read as Old English. Its translation and references would not be.
     example = first_sense().examples[1]
     assert example.original_lang is None
     assert [(i.text, i.kind) for i in example.original] == [
-        ("Gif hwá", "plain"),
+        ("Gif hwā", "plain"),
         ("synderlīce", "citation"),
     ]
+
+
+def test_loose_example_text_between_list_items_is_converted() -> None:
+    example = first_sense().examples[2]
+    assert example.original_lang is None
+    assert [i.text for i in example.original] == ["Hē lǣg būtan ānre"]

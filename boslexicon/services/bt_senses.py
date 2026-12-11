@@ -42,11 +42,14 @@ class SenseReader:
     ``citation`` runs (the site marks the Old English word with them),
     ``linked`` boxes (headwords), ``grammar`` boxes outside their square
     brackets, and every ``plain`` run of an example whose original is tagged
-    ``oen``. Not converted: ``equivalent`` and ``cognate`` runs,
-    ``etymology`` and ``reference`` boxes, translations, citations'
-    bibliographic strings, labels, plain definition text (English prose
-    that quotes Old English words, which the parser cannot tell apart) and
-    the plain text of an example with no language tag.
+    ``oen`` or has no language tag. The site omits the tag on some Old English
+    quotations, so an untagged example is read as Old English; the accepted
+    cost is a few wrong conversions (a poem abbreviation such as ``Gú.``
+    becomes ``Gū.``, a Middle English quote has its acutes changed). Not
+    converted: ``equivalent`` and ``cognate`` runs, ``etymology`` and
+    ``reference`` boxes, translations, citations' bibliographic strings,
+    labels, and plain definition text (English prose that quotes Old English
+    words, which the parser cannot tell apart).
 
     Args:
         warnings: The page's warnings list, shared with the other readers.
@@ -56,6 +59,11 @@ class SenseReader:
 
     #: Inline kinds that are Old English wherever they occur.
     _OE_KINDS = frozenset({"citation", "linked"})
+
+    #: Language tags of examples whose original is read as Old English: ``oen``,
+    #: and ``None`` because the site omits the tag on some Old English
+    #: quotations.
+    _OE_EXAMPLE_LANGS = frozenset({None, "oen"})
 
     def __init__(
         self, warnings: list[str], orthography: OEOrthography | None = None
@@ -359,7 +367,7 @@ class SenseReader:
             else:
                 self._add_node(original, child)
             self._add_text(original, child.tail, drop_separators=True)
-        if lang == "oen":
+        if lang in self._OE_EXAMPLE_LANGS:
             original = self._in_macrons(original)
         return BTExample(
             original=original,
@@ -373,7 +381,8 @@ class SenseReader:
         Spell the plain runs of an Old English example with macrons.
 
         Args:
-            inlines: The runs of an example whose original is tagged ``oen``.
+            inlines: The runs of an example whose original is tagged ``oen``
+                or carries no language tag.
 
         Returns:
             The runs, with each ``plain`` run converted. The other kinds were
@@ -449,7 +458,7 @@ class SenseReader:
             inline: list[BTInline] = []
             self._add_text(inline, text, drop_separators=True)
             if inline:
-                out.append(BTExample(original=inline))
+                out.append(BTExample(original=self._in_macrons(inline)))
 
         loose(listing.text)
         for child in listing:
@@ -461,7 +470,7 @@ class SenseReader:
                 node: list[BTInline] = []
                 self._add_node(node, child)
                 if node:
-                    out.append(BTExample(original=node))
+                    out.append(BTExample(original=self._in_macrons(node)))
             loose(child.tail)
         return out
 

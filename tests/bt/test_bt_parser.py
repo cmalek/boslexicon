@@ -145,7 +145,7 @@ def test_entry_level_content_becomes_unlabelled_sense_039903() -> None:
     assert senses[0].definition == []
     examples = all_examples(senses[:1])
     bare = [e for e in examples if e.original_lang is None and e.original]
-    assert any(joined(e.original) == "Þǽr nǽron ǽr búton" for e in bare)
+    assert any(joined(e.original) == "Þǣr nǣron ǣr būton" for e in bare)
 
 
 def test_translation_only_example_with_references() -> None:
@@ -198,8 +198,7 @@ def test_unknown_element_is_kept_and_warned() -> None:
 
 def test_oe_originals_use_macrons_048274() -> None:
     examples = all_examples(parse("048274").senses)
-    oe = [e for e in examples if e.original_lang == "oen"]
-    originals = " ".join(joined(e.original) for e in oe)
+    originals = " ".join(joined(e.original) for e in examples)
     assert "hālig" in originals
     assert not any(ch in originals for ch in "áéíóúýǽ")
     translations = " ".join(e.translation or "" for e in examples)
