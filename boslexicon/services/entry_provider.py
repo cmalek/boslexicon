@@ -11,9 +11,11 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
+from boslexicon.models.entry_ranking import CLOSE_CALL_MARGIN
 from boslexicon.reconcile.fetch import resolve_cache_dir
 from boslexicon.reconcile.ledger import set_entry_ids
 from boslexicon.services.bt_parser import BTParseError
+from boslexicon.services.entry_ranker import EntryRanker
 from boslexicon.services.sense_match import SenseMatcher
 
 if TYPE_CHECKING:
@@ -52,10 +54,13 @@ class EntryView:
     The entries to show beside one ledger row.
 
     Args:
-        entries: The parsed pages that could be read, in the row's order.
+        entries: The parsed pages that could be read, best match to the
+            row's raw line first.
         matches: One :class:`SenseMatch` per entry, in the same order.
         problem: ``None`` when at least one page was read; otherwise one
             of :data:`PROBLEMS`.
+        scores: One match score per entry, in the same order: the share of
+            the entry's words the raw line holds. Empty without entries.
 
     """
 
@@ -65,6 +70,23 @@ class EntryView:
     matches: tuple[SenseMatch, ...]
     #: Why there is nothing to show, or ``None``.
     problem: str | None
+    #: One match score per entry, same order as `entries`.
+    scores: tuple[float, ...] = ()
+
+    @property
+    def close_call(self) -> bool:
+        """
+        Whether the two best entries score almost the same.
+
+        Returns:
+            ``True`` when there are two or more scores and the first two
+            differ by less than ``CLOSE_CALL_MARGIN``.
+
+        """
+        return (
+            len(self.scores) >= 2  # noqa: PLR2004
+            and self.scores[0] - self.scores[1] < CLOSE_CALL_MARGIN
+        )
 
 
 class EntryProvider:
@@ -76,6 +98,8 @@ class EntryProvider:
         lookup: Finds entry ids by headword; only :meth:`lookup` uses it.
         cache_dir: Where entry pages are cached as ``<id>.html``.
         state_dir: Where ``ledger.json`` lives.
+        ranker: Orders the row's entries best match first; defaults to an
+            :class:`~boslexicon.services.entry_ranker.EntryRanker`.
 
     """
 
@@ -86,6 +110,7 @@ class EntryProvider:
         *,
         cache_dir: Path,
         state_dir: Path,
+        ranker: EntryRanker | None = None,
     ) -> None:
         """
         Store the collaborators; nothing is read until a method is called.
@@ -97,6 +122,7 @@ class EntryProvider:
         Keyword Args:
             cache_dir: Where entry pages are cached.
             state_dir: Where ``ledger.json`` lives.
+            ranker: Orders the row's entries best match first.
 
         """
         #: Parses cached entry pages.
@@ -109,6 +135,8 @@ class EntryProvider:
         self._state_dir = state_dir
         #: Scores each entry against a row's query words.
         self._matcher = SenseMatcher()
+        #: Orders a row's entries by overlap with its raw line.
+        self._ranker = ranker or EntryRanker()
 
     def for_row(self, failure: Failure) -> EntryView:
         """
@@ -118,9 +146,10 @@ class EntryProvider:
             failure: The ledger row to show.
 
         Returns:
-            The readable entries with one sense match each and
-            ``problem=None``. When no page is readable, no entries and a
-            problem: ``"no entry recorded"`` for a row without ids,
+            The readable entries, best match to the raw line first, with
+            one sense match and one score each and ``problem=None``. When
+            no page is readable, no entries and a problem:
+            ``"no entry recorded"`` for a row without ids,
             ``"page not cached"`` when every page is missing, otherwise
             ``"unreadable page"``.
 
@@ -139,10 +168,7 @@ class EntryProvider:
             else:
                 entries.append(entry)
         if entries:
-            matches = tuple(
-                self._matcher.match(entry, failure.query_words) for entry in entries
-            )
-            return EntryView(tuple(entries), matches, None)
+            return self._view(failure, entries)
         problem = PROBLEM_UNREADABLE if unreadable else PROBLEM_NOT_CACHED
         return EntryView((), (), problem)
 
@@ -187,6 +213,27 @@ class EntryProvider:
             return EntryView((), (), PROBLEM_NO_ENTRY_FOUND)
         set_entry_ids(self._state_dir, failure.instance, ids)
         return self.for_row(replace(failure, entry_ids=tuple(ids)))
+
+    def _view(self, failure: Failure, entries: list[BTEntry]) -> EntryView:
+        """
+        Rank `entries` against the row and match senses in the shown order.
+
+        Args:
+            failure: The ledger row.
+            entries: The readable entries, in the row's order.
+
+        Returns:
+            The view with entries, matches and scores in ranked order.
+
+        """
+        ranked = self._ranker.rank(entries, failure.raw_line)
+        by_id = {entry.entry_id: entry for entry in entries}
+        ordered = tuple(by_id[candidate.entry_id] for candidate in ranked)
+        matches = tuple(
+            self._matcher.match(entry, failure.query_words) for entry in ordered
+        )
+        scores = tuple(candidate.score for candidate in ranked)
+        return EntryView(ordered, matches, None, scores)
 
     def _read(self, path: Path, entry_id: str) -> BTEntry | None:
         """

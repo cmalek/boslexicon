@@ -7,6 +7,13 @@ from pathlib import Path
 
 import pytest
 
+from boslexicon.models.bt_entry import (
+    BTEntry,
+    BTEtymology,
+    BTExample,
+    BTInline,
+    BTSense,
+)
 from boslexicon.reconcile.ledger import Failure, append_failure, failures_for
 from boslexicon.services.bt_parser import BTEntryParser
 from boslexicon.services.entry_lookup import LookupFailed
@@ -17,7 +24,9 @@ from boslexicon.services.entry_provider import (
     PROBLEM_NOT_CACHED,
     PROBLEM_UNREADABLE,
     EntryProvider,
+    EntryView,
 )
+from boslexicon.services.sense_match import SenseMatch
 
 FIXTURES = Path(__file__).resolve().parents[1] / "bt" / "fixtures"
 FLAG = "UNCERTAIN"
@@ -96,12 +105,14 @@ def test_uncached_page_is_a_problem_not_an_exception(tmp_path):
     assert view.problem == PROBLEM_NOT_CACHED == "page not cached"
 
 
-def test_row_naming_two_ids_gives_two_entries_and_matches_in_order(tmp_path):
+def test_row_naming_two_ids_gives_two_entries_and_matches_best_first(tmp_path):
     provider, _ = _provider(tmp_path, pages=("048274", "000465"))
-    view = provider.for_row(_row(("000465", "048274")))
-    assert [e.entry_id for e in view.entries] == ["000465", "048274"]
-    assert len(view.matches) == 2
-    assert view.problem is None
+    for ids in (("000465", "048274"), ("048274", "000465")):
+        view = provider.for_row(_row(ids))
+        # The row's text is about gehende, so 048274 leads whatever the ids' order.
+        assert [e.entry_id for e in view.entries] == ["048274", "000465"]
+        assert len(view.matches) == 2
+        assert view.problem is None
 
 
 def test_unparseable_cached_page_is_a_problem_not_a_crash(tmp_path):
@@ -226,3 +237,124 @@ def test_lookup_of_ids_not_cached_reports_the_page_problem(tmp_path):
     assert view.problem == PROBLEM_NOT_CACHED
     (stored,) = failures_for(tmp_path / "state", FLAG)
     assert stored.entry_ids == ("048274",)
+
+
+class _EntriesById:
+    """A parser stand-in that returns prepared entries, whatever the page says."""
+
+    def __init__(self, entries: dict[str, BTEntry]) -> None:
+        self.entries = entries
+
+    def parse(self, _document: str, entry_id: str) -> BTEntry:
+        return self.entries[entry_id]
+
+
+ANLIPIG_LINE = (
+    "anlipig@<B>ān-līpig</B> <I>Add: Single;</I> singulus:--ǣnlīpige men "
+    "<I>singuli homines,</I> Ælfc. Gr. 284, 5. "
+    "[<I>Orm.</I> UNCERTAIN ainlepi; : <I>A.R.</I> onlepi, elpi]"
+)
+
+
+def _plain_entry() -> BTEntry:
+    return BTEntry(
+        entry_id="001897",
+        headword="ān-līpig",
+        senses=[
+            BTSense(
+                label="I.",
+                definition=[
+                    BTInline(text="single, sole, solitary, private, particular")
+                ],
+            )
+        ],
+    )
+
+
+def _addendum_entry() -> BTEntry:
+    return BTEntry(
+        entry_id="038770",
+        headword="ān-līpig",
+        preface="Add: Single; singulus",
+        senses=[
+            BTSense(
+                label="I.",
+                examples=[
+                    BTExample(
+                        original=[BTInline(text="ǣnlīpige men")],
+                        translation="singuli homines",
+                        references=["Ælfc. Gr. 284, 5"],
+                    )
+                ],
+            )
+        ],
+        etymology=BTEtymology(text="Orm. ainlepi; A.R. onlepi, elpi"),
+    )
+
+
+def _ranked_provider(tmp_path: Path) -> EntryProvider:
+    cache = tmp_path / "cache"
+    cache.mkdir(exist_ok=True)
+    for entry_id in ("001897", "038770"):
+        (cache / f"{entry_id}.html").write_text("page", encoding="utf-8")
+    state = tmp_path / "state"
+    state.mkdir(exist_ok=True)
+    parser = _EntriesById({"001897": _plain_entry(), "038770": _addendum_entry()})
+    return EntryProvider(
+        parser,  # type: ignore[arg-type]
+        _FakeLookup(),  # type: ignore[arg-type]
+        cache_dir=cache,
+        state_dir=state,
+    )
+
+
+def _anlipig_row(*entry_ids: str) -> Failure:
+    return Failure(
+        raw_line=ANLIPIG_LINE,
+        offset=ANLIPIG_LINE.index(FLAG),
+        flag=FLAG,
+        reason="no-match",
+        query_words=("ǣnlīpige", "singuli"),
+        field="examples",
+        passage=None,
+        entry_ids=entry_ids,
+    )
+
+
+def test_candidates_are_listed_best_match_first_with_their_scores(tmp_path):
+    provider = _ranked_provider(tmp_path)
+    view = provider.for_row(_anlipig_row("001897", "038770"))
+    assert [e.entry_id for e in view.entries] == ["038770", "001897"]
+    assert len(view.scores) == 2
+    assert view.scores[0] > 0.9
+    assert view.scores[0] > view.scores[1]
+
+
+def test_each_sense_match_belongs_to_the_entry_at_its_position(tmp_path):
+    provider = _ranked_provider(tmp_path)
+    view = provider.for_row(_anlipig_row("001897", "038770"))
+    # The query words occur only in the addendum, which is now first.
+    assert view.matches[0].path == (0,)
+    assert view.matches[0].absent == ()
+    assert view.matches[1].path is None
+
+
+def test_a_single_candidate_has_one_score(tmp_path):
+    provider = _ranked_provider(tmp_path)
+    view = provider.for_row(_anlipig_row("038770"))
+    assert len(view.scores) == 1
+
+
+def test_a_view_without_entries_has_no_scores(tmp_path):
+    provider = _ranked_provider(tmp_path)
+    assert provider.for_row(_anlipig_row()).scores == ()
+
+
+def test_close_call_needs_two_scores_less_than_the_margin_apart():
+    entry = BTEntry(entry_id="000001", headword="x")
+    match = SenseMatch(path=None, present=(), absent=())
+    two = (entry, entry)
+    assert EntryView(two, (match, match), None, (0.50, 0.46)).close_call
+    assert not EntryView(two, (match, match), None, (0.50, 0.40)).close_call
+    assert not EntryView((entry,), (match,), None, (0.5,)).close_call
+    assert not EntryView((), (), None).close_call
