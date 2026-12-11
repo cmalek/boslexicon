@@ -221,7 +221,9 @@ class MetadataReader:
             The text of each derived form.
 
         """
-        spans = self._root.xpath(f"//span[{has_class('btd--entry-derived-form')}]")
+        spans = self._root.xpath(
+            f"//span[{has_class('btd--entry-derived-form')}]"
+        )
         return [self._oe.to_macrons(collapsed_text(span)) for span in spans]
 
     def _entry_ref(self, href: str, headword: str | None) -> BTEntryRef | None:
@@ -283,7 +285,9 @@ class MetadataReader:
             One link per ``btd--entry-database-link`` anchor.
 
         """
-        anchors = self._root.xpath(f"//a[{has_class('btd--entry-database-link')}]")
+        anchors = self._root.xpath(
+            f"//a[{has_class('btd--entry-database-link')}]"
+        )
         return [
             BTLink(name=collapsed_text(a), url=a.get("href") or "") for a in anchors
         ]

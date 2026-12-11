@@ -396,7 +396,9 @@ class SenseReader:
             for i in inlines
         ]
 
-    def _runs(self, sense: html.HtmlElement) -> tuple[list[BTInline], list[BTInline]]:
+    def _runs(
+        self, sense: html.HtmlElement
+    ) -> tuple[list[BTInline], list[BTInline]]:
         """
         Split a sense's own text into definition and trailing runs.
 
@@ -434,7 +436,9 @@ class SenseReader:
 
         """
         out: list[BTExample] = []
-        for listing in parent.xpath(f"./ul[{has_class('btd--entry-sense-examples')}]"):
+        for listing in parent.xpath(
+            f"./ul[{has_class('btd--entry-sense-examples')}]"
+        ):
             out.extend(self._list_examples(listing))
         return out
 
