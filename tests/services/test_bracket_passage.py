@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+from boslexicon.models.bt_entry import BTEntry, BTEtymology
 from boslexicon.services.bracket_passage import BracketPassage
+from boslexicon.services.sense_match import SenseMatcher
 
 FLAG = "UNCERTAIN"
 
@@ -53,3 +55,43 @@ def test_only_words_near_the_flag_are_taken() -> None:
 
 def test_an_unclosed_bracket_runs_to_the_end_of_the_line() -> None:
     assert _words("[open UNCERTAIN to the end") == ("open", "the", "end")
+
+
+#: A bracketed passage whose 60-character windows both end inside a word:
+#: ``lengthyfrag`` before the flag and ``trailingfrag`` after it.
+CUT_LINE = (
+    "[lengthyfrag "
+    + "ab " * 14
+    + "alpha beta UNCERTAIN gamma delta "
+    + "ab " * 14
+    + "trailingfrag more]"
+)
+
+
+def test_a_word_cut_by_the_window_edge_is_dropped() -> None:
+    assert _words(CUT_LINE) == ("alpha", "beta", "gamma", "delta")
+
+
+def test_a_word_cut_by_the_window_does_not_sink_the_etymology_match() -> None:
+    entry = BTEntry(
+        entry_id="000001",
+        headword="x",
+        etymology=BTEtymology(text="alpha beta"),
+    )
+    words = _words(CUT_LINE)
+    match = SenseMatcher().match(entry, ["q"], passage_words=words)
+    assert match.etymology == ("alpha", "beta")
+
+
+def test_a_window_that_reaches_the_bracket_edge_keeps_its_first_word() -> None:
+    assert _words("[edgeword UNCERTAIN other]") == ("edgeword", "other")
+
+
+def test_markup_tags_are_not_words() -> None:
+    line = "[<TABLE><TR><TD>alpha</TD> UNCERTAIN beta</TR></TABLE>] after"
+    assert _words(line) == ("alpha", "beta")
+
+
+def test_the_window_counts_characters_after_the_tags_are_removed() -> None:
+    line = "[alpha " + "<TD>" * 30 + "beta UNCERTAIN gamma " + "<TD>" * 30 + "delta]"
+    assert _words(line) == ("alpha", "beta", "gamma", "delta")

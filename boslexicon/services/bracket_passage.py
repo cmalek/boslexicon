@@ -21,6 +21,12 @@ WINDOW_CHARS = 60
 #: Matches one ``<...>`` markup tag of the raw line.
 _TAG = re.compile(r"<[^>]*>")
 
+#: Matches the letters at the start of a window, the end of a cut word.
+_LEADING_WORD = re.compile(r"^[^\W\d_]+")
+
+#: Matches the letters at the end of a window, the start of a cut word.
+_TRAILING_WORD = re.compile(r"[^\W\d_]+$")
+
 
 class BracketPassage:
     """
@@ -54,12 +60,44 @@ class BracketPassage:
         start = self._open_bracket(before)
         if start is None:
             return ()
-        near = (
-            _TAG.sub(" ", before[start + 1 :])[-WINDOW_CHARS:]
-            + " "
-            + _TAG.sub(" ", self._until_close(after))[:WINDOW_CHARS]
+        left = self._window(_TAG.sub(" ", before[start + 1 :]), nearest_last=True)
+        right = self._window(
+            _TAG.sub(" ", self._until_close(after)), nearest_last=False
         )
-        return self._distinct_words(near)
+        return self._distinct_words(f"{left} {right}")
+
+    @staticmethod
+    def _window(text: str, *, nearest_last: bool) -> str:
+        """
+        Keep the sixty characters of `text` nearest the flag, whole words only.
+
+        A word the window cuts in two is dropped, so the fragment is not
+        taken for a word. A window that reaches the end of `text` (the
+        bracket's own edge) cuts nothing.
+
+        Args:
+            text: The tag-free text between the bracket and the flag, or
+                between the flag and the closing bracket.
+
+        Keyword Args:
+            nearest_last: ``True`` for the text before the flag (its last
+                characters are nearest), ``False`` for the text after it.
+
+        Returns:
+            The window's text.
+
+        """
+        if len(text) <= WINDOW_CHARS:
+            return text
+        if nearest_last:
+            kept, cut = text[-WINDOW_CHARS:], text[-WINDOW_CHARS - 1]
+            if cut.isalpha() and kept[0].isalpha():
+                kept = _LEADING_WORD.sub("", kept)
+            return kept
+        kept, cut = text[:WINDOW_CHARS], text[WINDOW_CHARS]
+        if cut.isalpha() and kept[-1].isalpha():
+            kept = _TRAILING_WORD.sub("", kept)
+        return kept
 
     @staticmethod
     def _open_bracket(text: str) -> int | None:
