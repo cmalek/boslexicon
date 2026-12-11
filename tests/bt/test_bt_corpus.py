@@ -3,6 +3,7 @@
 import hashlib
 import json
 import sys
+import unicodedata
 from collections import Counter
 from pathlib import Path
 
@@ -107,6 +108,20 @@ def test_no_warnings_on_cached_pages() -> None:
     assert seen == {}
 
 
+def _unmarked(word: str) -> str:
+    """
+    Strip the combining marks from a word, keeping its letters and case.
+
+    The model spells Old English with macrons where the page has acutes, so
+    the lost-words test compares words with their marks removed. A lost,
+    split or altered word still shows up; an acute turned into a macron does
+    not.
+    """
+    decomposed = unicodedata.normalize("NFD", word)
+    kept = "".join(c for c in decomposed if not unicodedata.combining(c))
+    return unicodedata.normalize("NFC", kept)
+
+
 def _model_words(entry: BTEntry) -> Counter[str]:
     texts = [entry.preface or ""]
 
@@ -121,7 +136,7 @@ def _model_words(entry: BTEntry) -> Counter[str]:
 
     for sense in entry.senses:
         walk(sense)
-    return Counter(" ".join(texts).split())
+    return Counter(_unmarked(w) for w in " ".join(texts).split())
 
 
 def test_no_body_words_are_lost() -> None:
@@ -140,7 +155,7 @@ def test_no_body_words_are_lost() -> None:
             assert entry.senses == [], stem
             continue
         texts = wrappers[0].xpath(f".//text(){skip}")
-        words = Counter(w for t in texts for w in t.split())
+        words = Counter(_unmarked(w) for t in texts for w in t.split())
         missing = words - _model_words(entry)
         missing = Counter(
             {w: n for w, n in missing.items() if any(c.isalnum() for c in w)}
