@@ -20,6 +20,7 @@ from ..reconcile.resolve import (
 )
 from ..services.bt_parser import BTEntryParser
 from ..services.entry_backfill import EntryBackfill
+from ..services.lexicon_resources import LexiconResources
 from ..settings import Settings
 from .review_app import run_review
 from .utils import console, print_error, print_info
@@ -86,6 +87,7 @@ def version() -> None:
 
     console.print(table)
 
+
 @cli.command("settings")
 @click.pass_context
 def show_settings(ctx: click.Context):
@@ -116,6 +118,87 @@ def show_settings(ctx: click.Context):
 
     if verbose:
         print_info(f"Found {len(settings.model_dump())} settings")
+
+
+@cli.group()
+@click.option(
+    "--abbreviations-file",
+    type=click.Path(exists=True, dir_okay=False, path_type=Path),
+    default=None,
+    help="Override the abbreviations_file setting for this invocation.",
+)
+@click.option(
+    "--languages-file",
+    type=click.Path(dir_okay=False, path_type=Path),
+    default=None,
+    help="Override the abbreviation_languages_file setting for this invocation.",
+)
+@click.pass_context
+def abbreviations(
+    ctx: click.Context,
+    abbreviations_file: Path | None,
+    languages_file: Path | None,
+) -> None:
+    """
+    Look up Bosworth-Toller's abbreviations.
+
+    \f
+
+    Args:
+        ctx: The click context; gains ``lexicon``, the services to use.
+        abbreviations_file: Overrides the abbreviations list setting.
+        languages_file: Overrides the language-overrides setting.
+
+    """  # noqa: D301 - click cuts the help at a real form feed, not at r"\f"
+    ctx.ensure_object(dict)
+    settings = ctx.obj.get("settings") or Settings()
+    ctx.obj["lexicon"] = LexiconResources(
+        settings,
+        abbreviations_file=abbreviations_file,
+        languages_file=languages_file,
+    )
+
+
+@abbreviations.command("expand")
+@click.argument("abbreviation")
+@click.pass_context
+def expand(ctx: click.Context, abbreviation: str) -> None:
+    """
+    Print every record ABBREVIATION names, with the language of the work
+    it cites, as JSON.
+
+    \f
+
+    Args:
+        ctx: The click context; its ``lexicon`` builds the services.
+        abbreviation: The abbreviation, in any printed variant.
+
+    Side Effects:
+        Prints JSON to stdout, or an error and exits 1 when nothing matches.
+
+    """  # noqa: D301 - click cuts the help at a real form feed, not at r"\f"
+    lexicon: LexiconResources = ctx.obj["lexicon"]
+    records = lexicon.abbreviations.lookup(abbreviation)
+    if not records:
+        click.echo(f"no abbreviation matches {abbreviation!r}")
+        sys.exit(1)
+    out = []
+    for record in records:
+        verdict = lexicon.source_languages.verdict(record)
+        out.append(
+            {
+                "heading": record.heading,
+                "spellings": list(record.spellings),
+                "text": record.text,
+                "described_language": verdict.language.value,
+                "language_evidence": list(verdict.evidence),
+                "resolved_via": verdict.resolved_via,
+                "confidence": verdict.confidence,
+            }
+        )
+    click.echo(
+        json.dumps({"matches": len(out), "records": out}, ensure_ascii=False, indent=2)
+    )
 
 
 @cli.group()

@@ -221,3 +221,45 @@ class TestFindLanguageLabel:
 
     def test_no_label(self, index: AbbreviationIndex) -> None:
         assert index.find_language_label("Hē wæs Drihtne fylgende.") is None
+
+
+class TestListEntities:
+    def test_yogh_and_acute_suffix_are_unescaped(self, tmp_path: Path) -> None:
+        path = tmp_path / "a.json"
+        records = [
+            {"heading": "Laym.", "spellings": ["Laym."], "text": "La&yogh;amon's Brut"},
+            {
+                "heading": "L. O. D.",
+                "spellings": [],
+                "text": "the D&uuml;ns&aelig;-acute;tas",
+            },
+        ]
+        path.write_text(json.dumps(records), encoding="utf-8")
+        index = AbbreviationIndex(path)
+        assert index.records[0].text == "Laȝamon's Brut"
+        assert index.records[1].text == "the Dünsǽtas"
+
+
+class TestMentionsAndLeading:
+    def test_mentions_need_a_dot(self, index: AbbreviationIndex) -> None:
+        text = "This homily is printed in Blickl. Homl. and Orm"
+        found = [m.abbreviation.heading for m in index.find_mentions(text)]
+        assert found == ["Blickl. Homl. or Homl. Blick."]
+
+    def test_mention_before_comma(self, index: AbbreviationIndex) -> None:
+        (match,) = index.find_mentions("Canticum, in Exon. Th., q. v.")
+        assert "Exon. Th." in match.abbreviation.spellings
+
+    def test_lookup_leading_takes_longest(self, index: AbbreviationIndex) -> None:
+        records, matched = index.lookup_leading("Exon. Th. (q.v.).")
+        assert matched == "Exon. Th."
+        assert records[0].heading.startswith("Exon.")
+
+    def test_lookup_leading_reads_commas_as_dots(
+        self, index: AbbreviationIndex
+    ) -> None:
+        records, _ = index.lookup_leading("Blickl, Homl,")
+        assert records
+
+    def test_lookup_leading_unknown(self, index: AbbreviationIndex) -> None:
+        assert index.lookup_leading("Hymnarium in Cott.") == ((), "")

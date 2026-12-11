@@ -13,6 +13,7 @@ from __future__ import annotations
 import html
 import json
 import re
+import unicodedata
 from typing import TYPE_CHECKING
 
 from ..models.abbreviation import Abbreviation, AttributionMatch, SourceLanguage
@@ -48,9 +49,36 @@ _OPENERS = "([\"'"
 #: Characters that end a token which is no abbreviation (``Orm, 13289``).
 _CLAUSE_END = (",", ":")
 
+#: Entities of the list that HTML does not define.
+_LIST_ENTITIES = {"&yogh;": "ȝ", "&YOGH;": "\u021c", "&emdash;": "—"}
+
+#: A letter followed by the list's ``-acute;`` spelling of an acute accent.
+_ACUTE_SUFFIX = re.compile(r"([^\W\d_])-acute;")
+
 #: The fewest letters an abbreviation found in running text may have, so
 #: single-letter headings (``B.``) are never taken for an attribution.
 _MIN_LETTERS = 2
+
+
+def unescape(text: str) -> str:
+    """
+    Unescape the HTML entities of the list, its own ones included.
+
+    Args:
+        text: A heading, spelling or description from the JSON file.
+
+    Returns:
+        `text` with standard entities unescaped, ``&yogh;`` as ``ȝ``,
+        ``&emdash;`` as ``—`` and a vowel followed by ``-acute;`` (``æ-acute;``)
+        as the acuted vowel.
+
+    """
+    for entity, char in _LIST_ENTITIES.items():
+        text = text.replace(entity, char)
+    text = html.unescape(text)
+    return unicodedata.normalize(
+        "NFC", _ACUTE_SUFFIX.sub(lambda m: m.group(1) + "\u0301", text)
+    )
 
 
 def fold_abbreviation(text: str) -> str:
@@ -126,12 +154,12 @@ class AbbreviationIndex:
         """
         spellings = item.get("spellings") or []
         return Abbreviation(
-            heading=html.unescape(str(item["heading"])).strip(),
+            heading=unescape(str(item["heading"])).strip(),
             spellings=tuple(
-                html.unescape(str(s)).strip()
+                unescape(str(s)).strip()
                 for s in spellings  # type: ignore[attr-defined]
             ),
-            text=html.unescape(str(item.get("text") or "")).strip(),
+            text=unescape(str(item.get("text") or "")).strip(),
             position=position,
         )
 
@@ -205,6 +233,58 @@ class AbbreviationIndex:
             if records and sum(c.isalpha() for c in key) >= _MIN_LETTERS:
                 return AttributionMatch(abbreviation=records[0], start=start, end=end)
         return None
+
+    def find_mentions(self, text: str) -> list[AttributionMatch]:
+        """
+        Find every dotted known abbreviation in `text`, reference or not.
+
+        Used on descriptions, which name other works (``printed in Homl. Th.
+        i. 28``, ``See Wanley's Catalogue``). Only a run of tokens ending in
+        ``.`` counts, so ordinary words that are headings are skipped.
+
+        Args:
+            text: A description.
+
+        Returns:
+            The longest match ending at each dotted token, in text order,
+            without overlaps.
+
+        """
+        tokens = list(re.finditer(r"\S+", text))
+        found: list[AttributionMatch] = []
+        for last, token in enumerate(tokens):
+            if not token.group().rstrip("),;").endswith("."):
+                continue
+            match = self._longest_at(text, tokens, last)
+            if match is None:
+                continue
+            while found and found[-1].end > match.start:
+                found.pop()
+            found.append(match)
+        return found
+
+    def lookup_leading(self, text: str) -> tuple[tuple[Abbreviation, ...], str]:
+        """
+        Find the longest known abbreviation `text` starts with.
+
+        Reads the target of a cross-reference (``L. Ælfc. P. (q.v.).``,
+        ``Andr, Kmbl,``): a comma inside the target is read as a dot.
+
+        Args:
+            text: The text after a cross-reference marker.
+
+        Returns:
+            The records matched and the text that matched; empty when `text`
+            starts with no known abbreviation.
+
+        """
+        tokens = list(re.finditer(r"\S+", text))
+        for size in range(min(self._max_tokens, len(tokens)), 0, -1):
+            candidate = text[tokens[0].start() : tokens[size - 1].end()]
+            key = fold_abbreviation(candidate.replace(",", "."))
+            if key in self._keys:
+                return tuple(self._keys[key]), candidate.rstrip(",;")
+        return (), ""
 
     def find_attribution(self, text: str) -> Abbreviation | None:
         """
