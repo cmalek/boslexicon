@@ -302,8 +302,18 @@ def resolve_cache_dir(cache_dir: str | Path) -> Path:
 
 def _cache_path(cache_dir: Path, url: str) -> Path:
     """
-    The cache file for an entry `url`, named after the numeric id in its
-    path, e.g. ``000465.html``. Never a name derived from a query word.
+    The cache file for an entry `url`, named after the id in its path.
+
+    Never a name derived from a query word.
+
+    Args:
+        cache_dir: The entry-page cache directory.
+        url: The entry page URL.
+
+    Returns:
+        ``cache_dir / "<id>.html"`` with the id from
+        :func:`entry_id_from_url`, e.g. ``000465.html``.
+
     """
     return cache_dir / f"{entry_id_from_url(url)}.html"
 

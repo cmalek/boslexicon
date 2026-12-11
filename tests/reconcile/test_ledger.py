@@ -1073,3 +1073,5 @@ class TestAtomicWriteText:
         target = tmp_path / "ledger.json"
         atomic_write_text(target, "[]")
         assert target.read_text(encoding="utf-8") == "[]"
+        # A new file keeps the temporary file's owner-only mode.
+        assert target.stat().st_mode & 0o777 == 0o600
