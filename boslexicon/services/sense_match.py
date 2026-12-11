@@ -39,6 +39,29 @@ ETYMOLOGY_LABELS = frozenset(
     }
 )
 
+#: Common English words (folded) of three letters or more that occur in
+#: almost every etymology; like the source labels, they are ignored when
+#: counting passage words, so ``and`` and ``the`` cannot make two hits.
+PASSAGE_STOPWORDS = frozenset(
+    {
+        "and",
+        "the",
+        "for",
+        "from",
+        "with",
+        "not",
+        "see",
+        "also",
+        "that",
+        "this",
+        "which",
+        "are",
+        "was",
+        "under",
+        "into",
+    }
+)
+
 #: Fewest words (besides source labels) a passage may have for the etymology
 #: fallback to apply, and fewest of them the etymology must hold.
 MIN_PASSAGE_HITS = 2
@@ -78,9 +101,10 @@ class SenseMatcher:
     Choose the sense whose own text holds the most distinct query words.
 
     A sense's own text is its definition, its examples (original and
-    translation) and its trailing text; child senses are separate
-    candidates. Words match whole letter runs of folded text, never parts
-    of a word and never across a hyphen or space.
+    translation) and its trailing text, every inline kind included (the
+    entry ranker, by contrast, leaves linked and reference runs out); child
+    senses are separate candidates. Words match whole letter runs of
+    folded text, never parts of a word and never across a hyphen or space.
 
     When the flag sits in a ``[`` ... ``]`` passage (the data file's
     etymology convention) and no sense holds a query word, the entry's
@@ -145,12 +169,12 @@ class SenseMatcher:
         Returns:
             The passage words found, or nothing when the entry has no
             etymology, the passage has fewer than two words besides source
-            labels, or fewer than two (or than half) of them are found.
+            labels and common words, or fewer than two (or than half) of
+            them are found.
 
         """
-        words = tuple(
-            word for word in passage_words if fold_text(word) not in ETYMOLOGY_LABELS
-        )
+        ignored = ETYMOLOGY_LABELS | PASSAGE_STOPWORDS
+        words = tuple(word for word in passage_words if fold_text(word) not in ignored)
         if entry.etymology is None or len(words) < MIN_PASSAGE_HITS:
             return ()
         runs = self._letter_runs(fold_text(entry.etymology.text))

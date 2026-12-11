@@ -9,7 +9,9 @@ its senses.
 
 from __future__ import annotations
 
+import html
 import re
+import unicodedata
 from itertools import groupby
 
 from boslexicon.services.folding import MIN_WORD_LENGTH, TAG_PATTERN, fold_text
@@ -43,7 +45,8 @@ class BracketPassage:
 
         Returns:
             The distinct words (folded-distinct, in line order, three
-            letters or more, tags removed) within sixty characters of the
+            letters or more, tags removed, entities read, composed to NFC)
+            within sixty characters of the
             flag on either side and inside the same bracket pair. A
             bracket still open at the end of the line runs to the end of
             the line. Empty when the flag is in no bracket.
@@ -56,13 +59,25 @@ class BracketPassage:
         start = self._open_bracket(before)
         if start is None:
             return ()
-        left = self._window(
-            TAG_PATTERN.sub(" ", before[start + 1 :]), nearest_last=True
-        )
-        right = self._window(
-            TAG_PATTERN.sub(" ", self._until_close(after)), nearest_last=False
-        )
+        left = self._window(self._clean(before[start + 1 :]), nearest_last=True)
+        right = self._window(self._clean(self._until_close(after)), nearest_last=False)
         return self._distinct_words(f"{left} {right}")
+
+    @staticmethod
+    def _clean(text: str) -> str:
+        """
+        Make bracket text comparable: tags out, entities read, NFC.
+
+        Args:
+            text: Raw text from one side of the flag.
+
+        Returns:
+            `text` with each tag replaced by a space, HTML entities such as
+            ``&ccedil;`` read as their characters, and composed (NFC), so
+            letters and the marks on them form one word.
+
+        """
+        return unicodedata.normalize("NFC", html.unescape(TAG_PATTERN.sub(" ", text)))
 
     @staticmethod
     def _window(text: str, *, nearest_last: bool) -> str:

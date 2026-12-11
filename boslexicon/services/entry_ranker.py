@@ -21,6 +21,12 @@ if TYPE_CHECKING:
     from boslexicon.models.bt_entry import BTEntry, BTInline, BTSense
 
 
+#: Inline kinds that name other entries or sources rather than say what
+#: this entry says; their words would let a line that merely cites the
+#: same work score as a quotation.
+NOT_ENTRY_TEXT = frozenset({"linked", "reference"})
+
+
 def word_set(text: str) -> frozenset[str]:
     """
     Split `text` into the distinct folded words that count for ranking.
@@ -46,7 +52,8 @@ class EntryText:
 
     The text is the headword, grammar box, preface, etymology and every
     sense (definitions, examples with translations and references,
-    trailing text, child senses). Navigation and metadata (linked, similar,
+    trailing text, child senses), leaving out inline runs of a
+    :data:`NOT_ENTRY_TEXT` kind. Navigation and metadata (linked, similar,
     previous, next, dictionary links, the information box, regions and
     ids) are left out.
     """
@@ -108,17 +115,18 @@ class EntryText:
     @staticmethod
     def _inline_pieces(inlines: Iterable[BTInline]) -> Iterable[str]:
         """
-        Yield the text of each inline run.
+        Yield the text of each inline run that is the entry's own words.
 
         Args:
             inlines: The runs.
 
         Yields:
-            Each run's text.
+            Each run's text, except :data:`NOT_ENTRY_TEXT` runs.
 
         """
         for inline in inlines:
-            yield inline.text
+            if inline.kind not in NOT_ENTRY_TEXT:
+                yield inline.text
 
 
 class EntryRanker:

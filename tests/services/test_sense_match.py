@@ -219,3 +219,17 @@ def test_a_repeated_query_word_counts_once() -> None:
     assert match.path == (1,)
     assert match.present == ("alpha", "beta")
     assert match.absent == ()
+
+
+def test_common_words_do_not_satisfy_the_etymology_fallback() -> None:
+    entry = _with_etymology("and the gamma", _sense("zzz"))
+    passage = ("and", "the", "alpha", "beta")
+    assert SenseMatcher().match(entry, ["q"], passage_words=passage).etymology == ()
+
+
+def test_common_words_are_not_counted_as_passage_words() -> None:
+    entry = _with_etymology("alpha beta", _sense("zzz"))
+    passage = ("and", "the", "for", "with", "alpha", "beta", "gamma")
+    # Without the stopwords the passage is alpha beta gamma: 2 of 3 hit.
+    found = SenseMatcher().match(entry, ["q"], passage_words=passage)
+    assert found.etymology == ("alpha", "beta")

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import unicodedata
+
 from boslexicon.models.bt_entry import BTEntry, BTEtymology
 from boslexicon.services.bracket_passage import BracketPassage
 from boslexicon.services.sense_match import SenseMatcher
@@ -95,3 +97,18 @@ def test_markup_tags_are_not_words() -> None:
 def test_the_window_counts_characters_after_the_tags_are_removed() -> None:
     line = "[alpha " + "<TD>" * 30 + "beta UNCERTAIN gamma " + "<TD>" * 30 + "delta]"
     assert _words(line) == ("alpha", "beta", "gamma", "delta")
+
+
+def test_a_decomposed_line_gives_the_same_words_as_a_composed_one() -> None:
+    line = "[x cyníng " + "a b " * 12 + "UNCERTAIN]"
+    nfd = unicodedata.normalize("NFD", line)
+    assert _words(line) == ("cyníng",)
+    assert _words(nfd) == ("cyníng",)
+
+
+def test_html_entities_are_read_as_their_letters() -> None:
+    assert _words("[Fran&ccedil;ais UNCERTAIN cyning &amp; more]") == (
+        "Français",
+        "cyning",
+        "more",
+    )

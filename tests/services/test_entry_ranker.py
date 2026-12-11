@@ -148,3 +148,28 @@ def test_markup_tags_of_the_row_are_not_words() -> None:
     table = BTEntry(entry_id="000012", headword="table")
     row = "x@<TABLE><TR><TD>unrelated</TD></TR></TABLE>"
     assert EntryRanker().rank([table], row)[0].score == 0.0
+
+
+def test_linked_and_reference_inlines_are_not_entry_text() -> None:
+    def entry(kind: str) -> BTEntry:
+        return BTEntry(
+            entry_id="000001",
+            headword="word",
+            senses=[
+                BTSense(
+                    label="I.",
+                    definition=[
+                        BTInline(text="meaning"),
+                        BTInline(text="elsewhere another", kind=kind),
+                    ],
+                )
+            ],
+        )
+
+    line = "word@<B>word</B> meaning"
+    ranker = EntryRanker()
+    (plain,) = ranker.rank([entry("plain")], line)
+    (linked,) = ranker.rank([entry("linked")], line)
+    (reference,) = ranker.rank([entry("reference")], line)
+    assert plain.score < 1.0
+    assert linked.score == reference.score == 1.0
