@@ -99,7 +99,7 @@ def test_record_key_is_dimmed() -> None:
 
 
 def test_longest_line_renders_fast() -> None:
-    raw, offset = _line(prefix=14000, suffix=15000)
+    raw, _ = _line(prefix=14000, suffix=15000)
     raw = raw.replace("a" * 100, "<I>" + "a" * 94 + "</I>", 20)
     assert len(raw) > 29000
     offset = raw.index(FLAG)
@@ -193,11 +193,10 @@ def test_short_line_is_never_folded() -> None:
 
 
 def test_expanded_plain_equals_the_raw_line() -> None:
-    raw, offset = _line(prefix=900, suffix=900)
+    raw, _ = _line(prefix=900, suffix=900)
     raw = raw.replace("a" * 50, "<I>" + "a" * 44 + "</I>", 5)
     text = render_raw(raw, FLAG, [raw.index(FLAG)], expanded=True)
     assert text.plain == raw
-    assert offset >= 0
 
 
 def test_a_tag_straddling_a_fold_boundary_stays_whole() -> None:
@@ -228,7 +227,25 @@ def test_a_tag_straddling_the_far_boundary_stays_whole() -> None:
     assert "⟪" in text.plain
 
 
+def test_the_flag_is_reversed_after_a_fold() -> None:
+    raw, offset = _line(prefix=950 - len("head@"), suffix=50)
+    text = render_raw(raw, FLAG, [offset])
+    at = text.plain.index(FLAG)
+    assert "chars folded" in text.plain[:at]
+    assert any(s.reverse for s in _spans_for(text, at, at + len(FLAG)))
+
+
 def test_a_tag_wholly_inside_a_fold_is_folded() -> None:
     raw = "h@" + "a" * 300 + "<B>mid</B>" + "a" * 500 + FLAG + "@k"
     text = render_raw(raw, FLAG, [raw.index(FLAG)])
     assert "<B>" not in text.plain
+    # The fold runs from the head to the flag's zone, the tag inside it.
+    assert folded_count(raw, [raw.index(FLAG)], FLAG) == raw.index(FLAG) - 200 - 140
+
+
+def test_nested_tags_of_one_name_style_the_whole_outer_span() -> None:
+    raw = f"k@<I>outer <I>inner</I> tail</I> {FLAG}"
+    text = render_raw(raw, FLAG, [raw.index(FLAG)])
+    for word in ("outer", "inner", "tail"):
+        at = raw.index(word)
+        assert any(s.italic for s in _spans_for(text, at, at + len(word))), word

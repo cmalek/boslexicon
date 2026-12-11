@@ -142,6 +142,7 @@ class TestResolveAgreement:
         line = "alpha UNCERTAIN omega"
         data_file = tmp_path / "oe_bt.txt"
         data_file.write_text(line + "\n", encoding="utf-8")
+        data_file.chmod(0o644)
         state_dir = tmp_path / "state"
         cache_dir = tmp_path / "cache"
 
@@ -178,6 +179,7 @@ class TestResolveAgreement:
         assert "Attempted: 1" in result.output
         assert "Successful: 1" in result.output
         assert data_file.read_text(encoding="utf-8") == "alpha  omega\n"
+        assert data_file.stat().st_mode & 0o777 == 0o644
 
         run_record = _read_json(state_dir / "run.json")
         assert run_record["flag"] == FLAG
@@ -809,13 +811,15 @@ class TestFailuresCarryEntryIds:
         assert (no_query.failure.reason, no_query.failure.entry_ids) == ("no-query", ())
 
         line = "alpha UNCERTAIN omega"
-        bad = FakeTransport({})
+        attempts: list[object] = []
 
-        def failing(*_args, **_kwargs):
+        def failing(*args, **_kwargs):
+            attempts.append(args)
             msg = "down"
             raise FetchError(msg)
 
         fetch = self._judge(tmp_path, line, failing)
         assert fetch.failure is not None
         assert (fetch.failure.reason, fetch.failure.entry_ids) == ("fetch", ())
-        assert bad.calls == []
+        # The fetch really went out (and failed); no entry page was reached.
+        assert attempts

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import unicodedata
+
 from boslexicon.reconcile import fetch
 from boslexicon.services import folding
 
@@ -32,3 +34,18 @@ def test_fold_headword_ascii_spells_ae_th_and_oe_as_record_keys_do() -> None:
     assert ascii_fold("'feallend-lic") == "feallendlic"
     # The older fold is unchanged.
     assert folding.fold_headword("æf-dȳne") == "æfdyne"
+
+
+def test_fold_text_keeps_thorn_and_yogh_and_drops_combining_marks() -> None:
+    assert folding.fold_text("Þing") == "þing"
+    assert folding.fold_text("þ") == "þ"
+    assert folding.fold_text("\u021cear") == "ȝear"  # capital yogh
+    assert folding.fold_text("ȝ") != "g"  # yogh is a letter of its own
+    decomposed = unicodedata.normalize("NFD", "dǽd sȳ")
+    assert decomposed != "dǽd sȳ"
+    assert folding.fold_text(decomposed) == folding.fold_text("dǽd sȳ") == "dæd sy"
+    assert folding.fold_text("é̄") == "e"  # stacked marks
+
+
+def test_fold_headword_ascii_keeps_yogh() -> None:
+    assert folding.fold_headword_ascii("ȝe-ar") == "ȝear"

@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import pytest
 
-from boslexicon.reconcile.edit import Edit, replace_gap, splice_line
+from boslexicon.reconcile.edit import LINE_BREAK_CHARS, Edit, replace_gap, splice_line
 
 FLAG = "UNCERTAIN"
 OTHER_FLAG = "ILLEGIBLE"
@@ -292,21 +292,15 @@ class TestSpliceLine:
         assert edit.reason == "flag"
         assert edit.text == text
 
-    @pytest.mark.parametrize(
-        "char",
-        [
-            "\n",
-            "\r",
-            "\x0b",
-            "\x0c",
-            "\x1c",
-            "\x1d",
-            "\x1e",
-            "\x85",
-            "\u2028",
-            "\u2029",
-        ],
-    )
+    def test_line_break_chars_are_exactly_what_splitlines_breaks_on(self):
+        breaks = {
+            chr(code)
+            for code in range(0x110000)
+            if len(f"a{chr(code)}b".splitlines()) > 1
+        }
+        assert breaks == LINE_BREAK_CHARS
+
+    @pytest.mark.parametrize("char", sorted(LINE_BREAK_CHARS))
     def test_splice_refuses_every_line_break_character(self, char):
         text = "head\nold UNCERTAIN line\ntail\n"
 

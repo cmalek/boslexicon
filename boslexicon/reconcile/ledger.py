@@ -13,6 +13,7 @@ from __future__ import annotations
 import contextlib
 import json
 import os
+import stat
 import tempfile
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -194,7 +195,9 @@ def atomic_write_text(path: Path, text: str) -> None:
 
     Side Effects:
         Writes a temporary file in `path`'s directory, then replaces
-        `path` with it. Removes the temporary file if the write fails.
+        `path` with it, keeping `path`'s permission bits when it exists (a
+        new file gets the temporary file's owner-only mode). Removes the
+        temporary file if the write fails.
 
     """
     directory = path.parent
@@ -207,6 +210,8 @@ def atomic_write_text(path: Path, text: str) -> None:
             handle.write(text)
             handle.flush()
             os.fsync(handle.fileno())
+        with contextlib.suppress(FileNotFoundError):
+            tmp_path.chmod(stat.S_IMODE(path.stat().st_mode))
         tmp_path.replace(path)
     except BaseException:
         with contextlib.suppress(FileNotFoundError):
@@ -518,7 +523,9 @@ def _splice_row(
         ``None`` when the row sat in the window and either is for `flag`
         or has no copy of its flag string left in `snippet`: the row on
         the k-th copy of its flag in the window moves to the k-th copy in
-        `snippet`, so two rows of one flag never share an offset.
+        `snippet`, so two rows of one flag never share an offset. A row
+        whose flag straddled a window edge and no longer stands at its
+        new offset is dropped too.
 
     """
     start, end = window
@@ -533,6 +540,8 @@ def _splice_row(
         offset = start + at
     elif offset >= end:
         offset += len(snippet) - (end - start)
+    if new_line[offset : offset + len(row.flag)] != row.flag:
+        return None  # a flag straddling the window edge was cut
     return replace(
         row,
         raw_line=new_line,
@@ -639,7 +648,8 @@ def record_splice(  # noqa: PLR0913, PLR0917
         window is dropped when its flag is `flag`, and otherwise kept
         only if `snippet` still has a copy of its flag string for it: the
         row on the k-th copy in the window takes the k-th copy in
-        `snippet`. Rewrites ``ledger.json`` when any
+        `snippet`. A row outside the window whose flag straddled its edge
+        and was cut is dropped. Rewrites ``ledger.json`` when any
         row changed. When ``run.json`` is ``running`` for `flag`, the
         origin of each dropped row that is in its start snapshot, and is
         not already a repair, joins `repairs`; that run is saved before

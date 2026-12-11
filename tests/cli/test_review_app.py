@@ -11,12 +11,15 @@ import ast
 import asyncio
 import threading
 from pathlib import Path
+from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
 import pytest
 from textual.widgets import Footer, ProgressBar, Static, TextArea
 from textual.widgets._footer import FooterKey
+from textual.worker import WorkerState
 
+from boslexicon.cli.review_app import app as app_module
 from boslexicon.cli.review_app.app import (
     REVIEW_BINDINGS,
     InsertButton,
@@ -814,22 +817,41 @@ def test_footer_lists_every_key_in_the_constraints(tmp_path) -> None:
     assert entries.lookups == ["alpha"]
 
 
-def test_long_line_keeps_key_handling_fast(tmp_path) -> None:
+def test_long_line_keeps_key_handling_fast(tmp_path, monkeypatch) -> None:
+    """
+    Typing on a 29k-character line never redraws the line.
+
+    The real guard is the operation count: a keystroke must not re-render
+    the raw pane or re-read the session. The time bounds are generous
+    backstops (the suite once flaked on a 2-second bound under load).
+    """
     raw = _line("long", [5000, 20000], length=29421)
     session = _session(tmp_path, [raw], [_row(raw, 5000), _row(raw, 20000)])
+    renders: list[int] = []
+    real_render = app_module.render_raw
+
+    def counting(*args: Any, **kwargs: Any) -> Any:
+        renders.append(1)
+        return real_render(*args, **kwargs)
+
+    monkeypatch.setattr(app_module, "render_raw", counting)
 
     async def scenario(pilot, _app):
         loop = asyncio.get_running_loop()
+        before = len(renders)
         started = loop.time()
         await pilot.press(*"abcdefghijklmnopqrst")
-        typed = loop.time() - started
+        typed = loop.time() - started, len(renders) - before
+        before = len(renders)
         started = loop.time()
         await pilot.press("ctrl+l", "ctrl+l", "f9", "f8")
-        return typed, loop.time() - started
+        return typed, (loop.time() - started, len(renders) - before)
 
-    typed, window = _run(session, scenario)
-    assert typed < 2.0
-    assert window < 2.0
+    (typed, typed_renders), (window, window_renders) = _run(session, scenario)
+    assert typed_renders == 0
+    assert window_renders == 4
+    assert typed < 10.0
+    assert window < 10.0
 
 
 # Lookup failures, races and stale results -----------------------------------
@@ -1204,3 +1226,34 @@ def test_quit_during_a_lookup_does_not_wait_for_it(tmp_path) -> None:
     finally:
         gate.set()
     assert elapsed < 5.0
+
+
+def test_a_lookup_worker_that_dies_unreported_frees_f5(tmp_path) -> None:
+    session = _two_lines(tmp_path)
+    gate = threading.Event()
+    entries = FakeEntries(found=_view(_entry("000009", "alpha")), gate=gate)
+
+    async def scenario(pilot, app):
+        await pilot.press("f5")
+        await pilot.pause()
+        died = SimpleNamespace(
+            worker=SimpleNamespace(group="lookup", error=RuntimeError("killed")),
+            state=WorkerState.ERROR,
+        )
+        app.on_worker_state_changed(died)
+        status = _status(app), _plain(app, "#header")
+        other = SimpleNamespace(
+            worker=SimpleNamespace(group="other", error=None),
+            state=WorkerState.CANCELLED,
+        )
+        app.on_worker_state_changed(other)
+        unchanged = _status(app)
+        gate.set()
+        await _settle(pilot, app)
+        return status, unchanged
+
+    (status, header), unchanged = _run(session, scenario, entries)
+    gate.set()
+    assert status == "lookup failed: killed"
+    assert "looking up" not in header
+    assert unchanged == status

@@ -198,3 +198,24 @@ def test_a_two_word_passage_needs_both_words() -> None:
     both = _with_etymology("alpha beta", _sense("zzz"))
     found = matcher.match(both, ["q"], passage_words=("alpha", "beta"))
     assert found.etymology == ("alpha", "beta")
+
+
+def test_an_empty_query_matches_no_sense() -> None:
+    entry = _entry(_sense("alpha"))
+    assert SenseMatcher().match(entry, []) == SenseMatch(
+        path=None, present=(), absent=()
+    )
+
+
+def test_an_entry_without_senses_has_every_word_absent() -> None:
+    match = SenseMatcher().match(_entry(), ["alpha", "beta"])
+    assert match == SenseMatch(path=None, present=(), absent=("alpha", "beta"))
+
+
+def test_a_repeated_query_word_counts_once() -> None:
+    # "alpha alpha" must not outscore a sense holding two distinct words.
+    entry = _entry(_sense("alpha"), _sense("alpha beta"))
+    match = SenseMatcher().match(entry, ["alpha", "alpha", "beta"])
+    assert match.path == (1,)
+    assert match.present == ("alpha", "beta")
+    assert match.absent == ()

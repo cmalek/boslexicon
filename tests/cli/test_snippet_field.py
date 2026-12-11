@@ -265,3 +265,28 @@ def test_control_key_after_alt_a_does_not_compose() -> None:
         return field.text
 
     assert _run(scenario) == "e"
+
+
+def test_a_pending_mark_is_dropped_when_the_field_loses_focus() -> None:
+    async def scenario(pilot: Pilot[None], field: SnippetField) -> str:
+        await pilot.press("alt+a")  # dead key, then focus moves away
+        pilot.app.query_one("#other").focus()
+        await pilot.pause()
+        field.focus()
+        await pilot.pause()
+        await pilot.press("e")
+        return field.text
+
+    assert _run(scenario) == "e"
+
+
+def test_a_pending_mark_is_dropped_by_a_click() -> None:
+    async def scenario(pilot: Pilot[None], field: SnippetField) -> str:
+        await _reset(pilot, field, "xy")
+        await pilot.press("alt+a")
+        await pilot.click(SnippetField, offset=(1, 0))
+        await pilot.press("e")
+        return field.text
+
+    assert MACRON not in _run(scenario)
+    assert "ē" not in _run(scenario)

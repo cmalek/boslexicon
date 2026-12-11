@@ -266,13 +266,14 @@ def _styled(raw_line: str, flag: str, offsets: Sequence[int], tags: _TagIndex) -
 
     """
     text = Text(raw_line, no_wrap=False)
-    open_at: dict[str, int] = {}
+    # One stack per tag name, so ``<I>a <I>b</I> c</I>`` styles all of it.
+    open_at: dict[str, list[int]] = {}
     for start, end, name, closing in tags.tags:
         text.stylize(_TAG_STYLES.get(name, OTHER_TAG_STYLE), start, end)
         if not closing:
-            open_at[name] = end
-        elif name in open_at:
-            begin = open_at.pop(name)
+            open_at.setdefault(name, []).append(end)
+        elif open_at.get(name):
+            begin = open_at[name].pop()
             if name in _TEXT_STYLES and begin < start:
                 text.stylize(_TEXT_STYLES[name], begin, start)
     for offset in offsets:

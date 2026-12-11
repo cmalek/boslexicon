@@ -107,9 +107,10 @@ class SenseMatcher:
 
         Returns:
             The best sense path (ties go to page order, parent before
-            children) and the query words split by whether any sense holds
-            them. When no sense holds a query word, ``etymology`` names the
-            `passage_words` found in the entry's etymology.
+            children) and the query words, each once in query order, split
+            by whether any sense holds them. When no sense holds a query
+            word, ``etymology`` names the `passage_words` found in the
+            entry's etymology.
 
         """
         folded = {word: fold_text(word) for word in query_words}
@@ -124,8 +125,8 @@ class SenseMatcher:
                 best_path, best_score = path, len(hits)
         return SenseMatch(
             path=best_path,
-            present=tuple(w for w in query_words if folded[w] in seen),
-            absent=tuple(w for w in query_words if folded[w] not in seen),
+            present=tuple(w for w in folded if folded[w] in seen),
+            absent=tuple(w for w in folded if folded[w] not in seen),
             etymology=(
                 self._etymology_hits(entry, passage_words) if best_path is None else ()
             ),

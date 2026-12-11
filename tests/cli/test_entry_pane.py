@@ -14,7 +14,11 @@ from typing import TYPE_CHECKING
 import pytest
 from rich.style import Style
 
-from boslexicon.cli.review_app.entry_pane import render_entry, render_no_entry
+from boslexicon.cli.review_app.entry_pane import (
+    INLINE_STYLES,
+    render_entry,
+    render_no_entry,
+)
 from boslexicon.models.bt_entry import (
     BTEntry,
     BTEtymology,
@@ -161,16 +165,29 @@ def test_query_word_inside_a_longer_word_is_not_underlined():
 def test_labels_are_verbatim():
     entry = _parse("026847")
     match = SenseMatch(path=(0,), present=(), absent=())
-    plain = render_entry(entry, match).plain
+    lines = render_entry(entry, match).plain.splitlines()
+    # Each label leads its own line (after the marker), so "I." is not
+    # satisfied by the "I." inside "II.".
     for label in ("I.", "II.", "¶."):
-        assert label in plain
+        assert any(line.lstrip(" ▶").startswith(f"{label} ") for line in lines), label
 
 
 def test_header_shows_headword_chips_and_brackets_stay_literal():
     entry = _parse("026847")
     plain = render_entry(entry, SenseMatch((0,), (), ())).plain
     assert plain.splitlines()[0] == "scipe [noun · masculine]"
-    assert "[" in plain
+
+
+def test_markup_like_brackets_in_page_text_stay_literal():
+    entry = BTEntry(
+        entry_id="000001",
+        headword="x",
+        senses=[
+            BTSense(label="I.", definition=[BTInline(text="[bold]not bold[/bold]")])
+        ],
+    )
+    text = render_entry(entry, SenseMatch((0,), (), ()))
+    assert "[bold]not bold[/bold]" in text.plain
 
 
 def test_inline_kinds_are_styled_apart():
@@ -182,6 +199,56 @@ def test_inline_kinds_are_styled_apart():
         if text.plain[s.start : s.end] in ("pay", "Scipe")
     }
     assert by_text["pay"] != by_text["Scipe"]
+
+
+#: The style each inline kind must render with, written out so a changed
+#: style table fails here.
+PINNED_STYLES = {
+    "plain": "",
+    "equivalent": "green",
+    "cognate": "magenta",
+    "citation": "cyan",
+    "grammar": "yellow",
+    "etymology": "italic yellow",
+    "linked": "blue",
+    "reference": "dim",
+}
+
+
+def test_the_pinned_styles_cover_every_kind():
+    assert set(PINNED_STYLES) == set(INLINE_STYLES)
+
+
+@pytest.mark.parametrize("kind", sorted(PINNED_STYLES))
+def test_each_inline_kind_carries_its_pinned_style(kind):
+    entry = BTEntry(
+        entry_id="000001",
+        headword="x",
+        senses=[BTSense(label="I.", definition=[BTInline(text="word", kind=kind)])],
+    )
+    text = render_entry(entry, SenseMatch((0,), (), ()))
+    styles = [str(s.style) for s in text.spans if text.plain[s.start : s.end] == "word"]
+    assert styles == ([PINNED_STYLES[kind]] if PINNED_STYLES[kind] else [])
+
+
+def test_no_banner_when_every_query_word_is_found(gehende):
+    match = SenseMatch(path=(1,), present=("gehende",), absent=())
+    plain = render_entry(gehende, match).plain
+    assert ": found" not in plain
+    assert ": absent" not in plain
+    assert "no sense holds" not in plain
+
+
+def test_an_entry_with_no_senses_shows_only_the_header():
+    entry = BTEntry(entry_id="000001", headword="ác")
+    plain = render_entry(entry, SenseMatch(None, (), ())).plain
+    assert plain.splitlines() == ["ác", "no sense holds a query word"]
+
+
+def test_an_example_without_a_language_tag_has_no_tag():
+    match = SenseMatch(path=(0,), present=(), absent=())
+    lines = render_entry(_one_sense(lang=None), match).plain.splitlines()
+    assert "    gód dǽd" in lines
 
 
 def test_child_sense_shows_ancestors_collapsed():

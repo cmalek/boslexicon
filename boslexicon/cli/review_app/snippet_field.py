@@ -147,6 +147,8 @@ class SnippetField(TextArea):
             Edits the document and moves the cursor past the insertion.
 
         """
+        if not text:
+            return
         selection = self.selection
         if not selection.is_empty:
             self._put_over(text, *sorted((selection.start, selection.end)))
@@ -258,6 +260,34 @@ class SnippetField(TextArea):
             await super()._on_key(event)
             return
         self._consume(event)
+
+    async def _on_mouse_down(self, event: events.MouseDown) -> None:
+        """
+        Drop a pending dead-key mark when the user clicks in the field.
+
+        Args:
+            event: The mouse press.
+
+        Side Effects:
+            Clears the pending mark, then lets TextArea move the cursor.
+
+        """
+        self._pending = None
+        await super()._on_mouse_down(event)
+
+    def _on_blur(self, event: events.Blur) -> None:
+        """
+        Drop a pending dead-key mark when the field loses focus.
+
+        Args:
+            event: The blur event.
+
+        Side Effects:
+            Clears the pending mark.
+
+        """
+        self._pending = None
+        super()._on_blur(event)
 
     async def _on_paste(self, event: events.Paste) -> None:
         """

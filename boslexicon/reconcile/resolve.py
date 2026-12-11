@@ -17,9 +17,6 @@ section 2 through section 4.
 """
 from __future__ import annotations
 
-import contextlib
-import os
-import tempfile
 import time
 import urllib.error
 import urllib.request
@@ -43,6 +40,7 @@ from boslexicon.reconcile.ledger import (
     Failure,
     Instance,
     append_failure,
+    atomic_write_text,
     counts,
     open_run,
     record_success,
@@ -340,26 +338,6 @@ def _judge_instance(
     )
 
 
-def _atomic_write_text(path: Path, text: str) -> None:
-    """Replace `path` with `text` by writing a temp file and renaming it."""
-    directory = path.parent
-    directory.mkdir(parents=True, exist_ok=True)
-    fd, tmp_name = tempfile.mkstemp(
-        dir=directory, prefix=f".{path.name}.", suffix=".tmp"
-    )
-    try:
-        tmp_path = Path(tmp_name)
-        with os.fdopen(fd, "w", encoding="utf-8") as handle:
-            handle.write(text)
-            handle.flush()
-            os.fsync(handle.fileno())
-        tmp_path.replace(path)
-    except BaseException:
-        with contextlib.suppress(FileNotFoundError):
-            tmp_path.unlink()
-        raise
-
-
 @dataclass(frozen=True)
 class ResolveOutcome:
     """What one :func:`run_resolve` call did."""
@@ -512,7 +490,7 @@ def run_resolve(
                 assert judgment.new_line is not None  # noqa: S101
                 lines[line_index] = judgment.new_line
                 new_content = "\n".join(lines) + ("\n" if trailing_newline else "")
-                _atomic_write_text(data_file, new_content)
+                atomic_write_text(data_file, new_content)
                 record_success(state_dir, instance.raw_line, instance.offset)
             else:
                 assert judgment.failure is not None  # noqa: S101

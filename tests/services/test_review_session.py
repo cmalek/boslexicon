@@ -15,6 +15,7 @@ from boslexicon.services.review_session import (
     ReviewSession,
     line_headword,
 )
+from boslexicon.services.review_window import WindowPlanner
 
 FLAG = "UNCERTAIN"
 _WORDS = "lorem ipsum dolor sit amet consectetur adipiscing elit sed do "
@@ -893,3 +894,117 @@ def test_a_replaced_data_file_with_the_same_size_and_time_is_reread(
     assert session.data_file.stat().st_mtime_ns == old.st_mtime_ns
     # The alpha row's line is gone from the file, so it is not offered.
     assert session.remaining == 1
+
+
+def test_skip_while_widened_skips_the_merged_step_and_back_restores_it(
+    tmp_path: Path,
+) -> None:
+    raw = _line("alpha", [400, 800])
+    other = _line("beta", [700])
+    session = _session(
+        tmp_path, [raw, other], [_row(raw, 400), _row(raw, 800), _row(other, 700)]
+    )
+    step = session.current
+    assert step is not None
+    while len(step.failures) < 2:
+        session.widen()
+        step = session.current
+        assert step is not None
+    session.skip()
+    assert session.skipped == 2
+    nxt = session.current
+    assert nxt is not None
+    assert nxt.failures[0].raw_line == other
+    # The skip reset the widening: the next line shows its default window.
+    assert nxt.window == WindowPlanner().plan(other, [700], FLAG)[0]
+    assert session.back()
+    back = session.current
+    assert back is not None
+    assert [f.offset for f in back.failures] == [400]
+    assert session.skipped == 0
+
+
+def test_narrowing_stops_at_the_floor_and_keeps_the_flag(tmp_path: Path) -> None:
+    raw = _line("alpha", [700])
+    session = _session(tmp_path, [raw], [_row(raw, 700)])
+    sizes = []
+    for _ in range(10):
+        session.narrow()
+        step = session.current
+        assert step is not None
+        assert FLAG in step.snippet
+        sizes.append(len(step.snippet))
+    assert sizes[-1] == sizes[-2] == sizes[-5]
+    assert sizes[-1] < 2 * 20 + len(FLAG) + 2 * 12
+
+
+def test_duplicate_rows_share_one_step_and_one_save_clears_both(
+    tmp_path: Path,
+) -> None:
+    raw = _line("alpha", [700])
+    session = _session(tmp_path, [raw], [_row(raw, 700), _row(raw, 700)])
+    step = session.current
+    assert step is not None
+    assert len(step.failures) == 2
+    assert step.window.offsets == (700,)
+    assert (step.position, step.line_flags) == (1, 1)
+    assert session.remaining == 2
+    result = session.save(_fix(step.snippet))
+    assert (result.ok, result.dropped) == (True, 2)
+    assert session.current is None
+
+
+def test_a_merged_save_counts_as_one_step(tmp_path: Path) -> None:
+    raw = _line("alpha", [300, 331, 1500], length=2000)
+    rows = [_row(raw, 300), _row(raw, 331), _row(raw, 1500)]
+    session = _session(tmp_path, [raw], rows)
+    first = session.current
+    assert first is not None
+    assert len(first.failures) == 2
+    assert (first.position, first.line_flags) == (1, 2)
+    result = session.save(_fix(first.snippet))
+    assert (result.ok, result.dropped) == (True, 2)
+    nxt = session.current
+    assert nxt is not None
+    assert (nxt.position, nxt.line_flags) == (2, 2)
+    assert session.completed == 2
+
+
+def test_crash_with_a_finished_run_hides_the_stale_row_until_resolve_drops_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    raw = _line("alpha", [700])
+    other = _line("beta", [700])
+    rows = [_row(raw, 700), _row(other, 700)]
+    session = _session(tmp_path, [raw, other], rows)
+    finished = ledger.Run(
+        flag=FLAG,
+        status="finished",
+        start=tuple(row.instance for row in rows),
+        successes=(),
+        repairs=(),
+    )
+    ledger._save_run(tmp_path, finished)
+    new_line = _crash_after_file_write(monkeypatch, session, "_save_ledger")
+    monkeypatch.undo()
+    # A finished run is never touched by the splice.
+    assert ledger._load_run(tmp_path) == finished
+    assert [row.raw_line for row in failures_for(tmp_path, FLAG)] == [raw, other]
+
+    fresh = ReviewSession(session.data_file, tmp_path, FLAG)
+    assert fresh.remaining == 1
+    step = fresh.current
+    assert step is not None
+    assert step.failures[0].raw_line == other
+
+    # The next resolve starts a new run from the file as it is: the stale
+    # row's line is gone, so it is dropped as a plain row, not a repair.
+    instances = [ledger.Instance(other, 700)]
+    if FLAG in new_line:
+        instances.append(ledger.Instance(new_line, new_line.index(FLAG)))
+    opened = ledger.open_run(tmp_path, FLAG, instances)
+    assert opened.must_exit is False
+    assert [row.raw_line for row in failures_for(tmp_path, FLAG)] == [other]
+    run = ledger._load_run(tmp_path)
+    assert run is not None
+    assert run.repairs == ()

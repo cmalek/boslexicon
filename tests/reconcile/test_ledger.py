@@ -28,6 +28,7 @@ from boslexicon.reconcile.ledger import (
     _save_ledger,
     _save_run,
     append_failure,
+    atomic_write_text,
     counts,
     open_run,
     record_splice,
@@ -734,7 +735,7 @@ SPLICE_OLD_LINE = (
 )
 
 
-def _splice_row(
+def _row_on(
     raw_line: str, offset: int, flag: str = SPLICE_FLAG, **extra
 ) -> Failure:
     return Failure(
@@ -763,7 +764,7 @@ class TestRecordSplice:
         new_line = old_line[:start] + snippet + old_line[end:]
         _save_ledger(
             tmp_path,
-            [_splice_row(old_line, first), _splice_row(old_line, second)],
+            [_row_on(old_line, first), _row_on(old_line, second)],
         )
 
         dropped = record_splice(
@@ -783,12 +784,12 @@ class TestRecordSplice:
         start, end = 0, old_line.index(" dd")
         snippet = f"zz {OTHER_FLAG} yy"
         new_line = old_line[:start] + snippet + old_line[end:]
-        survivor = _splice_row(
+        survivor = _row_on(
             old_line, old_line.index(OTHER_FLAG), flag=OTHER_FLAG
         )
         gone_flag = "GAP"
-        gone = _splice_row(old_line, 3, flag=gone_flag)
-        cleared = _splice_row(old_line, old_line.index(FLAG))
+        gone = _row_on(old_line, 3, flag=gone_flag)
+        cleared = _row_on(old_line, old_line.index(FLAG))
         _save_ledger(tmp_path, [cleared, survivor, gone])
 
         dropped = record_splice(
@@ -812,9 +813,9 @@ class TestRecordSplice:
         first_at = old_line.index(OTHER_FLAG)
         second_at = old_line.index(OTHER_FLAG, first_at + 1)
         rows = [
-            _splice_row(old_line, old_line.index(FLAG)),
-            _splice_row(old_line, first_at, flag=OTHER_FLAG),
-            _splice_row(old_line, second_at, flag=OTHER_FLAG),
+            _row_on(old_line, old_line.index(FLAG)),
+            _row_on(old_line, first_at, flag=OTHER_FLAG),
+            _row_on(old_line, second_at, flag=OTHER_FLAG),
         ]
         _save_ledger(tmp_path, rows)
 
@@ -835,8 +836,8 @@ class TestRecordSplice:
         first_at = old_line.index(OTHER_FLAG)
         second_at = old_line.index(OTHER_FLAG, first_at + 1)
         rows = [
-            _splice_row(old_line, first_at, flag=OTHER_FLAG),
-            _splice_row(old_line, second_at, flag=OTHER_FLAG),
+            _row_on(old_line, first_at, flag=OTHER_FLAG),
+            _row_on(old_line, second_at, flag=OTHER_FLAG),
         ]
         _save_ledger(tmp_path, rows)
 
@@ -849,6 +850,36 @@ class TestRecordSplice:
         assert row.offset == snippet.index(OTHER_FLAG)
         assert row.origin == Instance(old_line, first_at)
 
+    def test_a_flag_straddling_the_window_edge_is_dropped_when_cut(self, tmp_path):
+        old_line = f"aa {OTHER_FLAG} bb {FLAG} cc"
+        straddle = old_line.index(OTHER_FLAG)
+        start = straddle + 3  # the window starts inside the other flag
+        end = old_line.index(" cc")
+        snippet = "fixed"
+        new_line = old_line[:start] + snippet + old_line[end:]
+        _save_ledger(tmp_path, [_row_on(old_line, straddle, flag=OTHER_FLAG)])
+
+        dropped = record_splice(
+            tmp_path, FLAG, old_line, new_line, start, end, snippet
+        )
+
+        assert dropped == 1
+        assert _load_ledger(tmp_path) == []
+
+    def test_a_flag_touching_the_window_edge_is_kept(self, tmp_path):
+        old_line = f"aa {OTHER_FLAG}{FLAG} cc"
+        before = old_line.index(OTHER_FLAG)
+        start = old_line.index(FLAG)
+        end = start + len(FLAG)
+        snippet = "fixed"
+        new_line = old_line[:start] + snippet + old_line[end:]
+        _save_ledger(tmp_path, [_row_on(old_line, before, flag=OTHER_FLAG)])
+
+        record_splice(tmp_path, FLAG, old_line, new_line, start, end, snippet)
+
+        (row,) = _load_ledger(tmp_path)
+        assert (row.raw_line, row.offset) == (new_line, before)
+
     def test_rows_before_the_window_keep_their_offset(self, tmp_path):
         old_line = f"{FLAG} head tail {FLAG} end"
         start = old_line.index(" tail")
@@ -858,7 +889,7 @@ class TestRecordSplice:
         later = old_line.index(FLAG, 1)
         _save_ledger(
             tmp_path,
-            [_splice_row(old_line, 0), _splice_row(old_line, later)],
+            [_row_on(old_line, 0), _row_on(old_line, later)],
         )
 
         record_splice(
@@ -887,7 +918,7 @@ class TestRecordSplice:
         _save_run(tmp_path, run)
         _save_ledger(
             tmp_path,
-            [_splice_row(old_line, 0), _splice_row(old_line, second)],
+            [_row_on(old_line, 0), _row_on(old_line, second)],
         )
 
         dropped = record_splice(
@@ -932,7 +963,7 @@ class TestRecordSplice:
         )
         _save_run(tmp_path, finished)
         before = (tmp_path / "run.json").read_bytes()
-        _save_ledger(tmp_path, [_splice_row(old_line, 0)])
+        _save_ledger(tmp_path, [_row_on(old_line, 0)])
 
         dropped = record_splice(
             tmp_path, FLAG, old_line, new_line, 0, len(FLAG), "fixed"
@@ -967,7 +998,7 @@ class TestRecordSplice:
         )
         _save_ledger(
             tmp_path,
-            [_splice_row(old_line, 0), _splice_row(old_line, second)],
+            [_row_on(old_line, 0), _row_on(old_line, second)],
         )
         record_splice(tmp_path, FLAG, old_line, new_line, start, end, snippet)
         (kept,) = _load_ledger(tmp_path)
@@ -1025,3 +1056,20 @@ def test_set_entry_ids_many_does_not_rewrite_when_nothing_changes(tmp_path) -> N
 
     assert (tmp_path / LEDGER_FILENAME).read_bytes() == before
     assert (tmp_path / LEDGER_FILENAME).stat().st_mtime_ns == stat
+
+
+class TestAtomicWriteText:
+    """``atomic_write_text`` replaces a file without changing its mode."""
+
+    def test_an_existing_files_mode_is_kept(self, tmp_path):
+        target = tmp_path / "data.txt"
+        target.write_text("old\n", encoding="utf-8")
+        target.chmod(0o644)
+        atomic_write_text(target, "new\n")
+        assert target.read_text(encoding="utf-8") == "new\n"
+        assert target.stat().st_mode & 0o777 == 0o644
+
+    def test_a_new_file_is_written(self, tmp_path):
+        target = tmp_path / "ledger.json"
+        atomic_write_text(target, "[]")
+        assert target.read_text(encoding="utf-8") == "[]"
