@@ -123,36 +123,26 @@ class TestToAcute:
         assert to_acute("ǣc") == "ǽc"
 
     @pytest.mark.parametrize(
-        ("macron", "site"),
+        ("row_word", "site"),
         [
-            ("hēafod", "heáfod"),
-            ("hīo", "hió"),
-            ("sēon", "seón"),
-            ("hīe", "hié"),
-            ("Ēadgar", "Eádgar"),
-            ("Īo", "Ió"),
-            ("ĒAC", "EÁC"),
-            ("ēO", "eÓ"),
+            # data/oe_bt.txt marks a long diphthong on its second vowel, so the
+            # per-letter mapping already gives the site's eá, eó, ió, ié.
+            ("heāfod", "heáfod"),
+            ("seōn", "seón"),
+            ("hiō", "hió"),
+            # A macron on a first vowel is a hiatus word in the data: the site
+            # writes the acute where the macron stands.
+            ("sīe", "síe"),
+            ("Iudēa", "Iudéa"),
+            ("Ebrēa", "Ebréa"),
+            ("Farisēos", "Fariséos"),
         ],
     )
-    def test_long_diphthongs_take_the_acute_on_the_second_vowel(
-        self, macron, site
-    ):
-        # The site writes eá, ió, eó and ié, not éa, íó, éo and íe.
-        assert to_acute(macron) == site
-
-    def test_other_macron_vowels_still_take_the_acute_where_they_stand(self):
-        assert to_acute("ēce") == "éce"
-        assert to_acute("cwīðan") == "cwíðan"
-        assert to_acute("ān-līpig") == "án-lípig"
-        assert to_acute("hēr") == "hér"
+    def test_each_macron_takes_the_acute_where_it_stands(self, row_word, site):
+        assert to_acute(row_word) == site
 
     def test_a_site_diphthong_spelling_is_unchanged(self):
         assert to_acute("heáfod") == "heáfod"
-
-
-class TestSelectField:
-    """``examples`` unless a ``<B>`` sits between the nearest ``:--`` and the flag."""
 
     def test_no_bold_between_colon_dash_and_flag_is_examples(self):
         line = "foo :-- bar UNCERTAIN baz"
@@ -195,13 +185,13 @@ class TestChooseQuery:
         # becomes an acute.
         assert set(query.acute_words) == {"þunresdæg", "móna"}
 
-    def test_long_diphthongs_are_sent_in_the_sites_spelling(self):
-        line = "hēafod ēadig UNCERTAIN bar"
+    def test_acute_words_keep_the_acute_where_the_macron_stood(self):
+        line = "heāfod sīe UNCERTAIN bar"
         query = choose_query(line, line.index("UNCERTAIN"), KEYS)
 
         assert query is not None
-        assert set(query.words) == {"hēafod", "ēadig"}
-        assert set(query.acute_words) == {"heáfod", "eádig"}
+        assert set(query.words) == {"heāfod", "sīe"}
+        assert set(query.acute_words) == {"heáfod", "síe"}
 
     def test_one_marked_word_pairs_with_longest_other_word(self):
         # "þing" is the only marked word. It must be kept and paired with

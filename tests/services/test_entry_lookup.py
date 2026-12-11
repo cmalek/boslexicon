@@ -129,16 +129,12 @@ def test_find_sends_the_query_with_acutes_and_accepts_the_key(tmp_path: Path) ->
     assert transport.calls[0] == ("POST", search_url(["fǽðme"], "headword"))
 
 
-def test_find_sends_a_long_diphthong_in_the_sites_spelling(tmp_path: Path) -> None:
-    # The site spells ēa as eá, ēo as eó, īo as ió and īe as ié.
+def test_find_sends_each_macron_as_an_acute_where_it_stands(tmp_path: Path) -> None:
+    # The data file marks a diphthong on its second vowel (heāfod), and a
+    # first-vowel macron is a hiatus (sīe, Iudēa); the site spells them
+    # heáfod, síe and Iudéa.
     transport = _Transport([48274], text="body text", orthographic="ge-hende")
-    for word, sent in [
-        ("hēafod", "heáfod"),
-        ("sēon", "seón"),
-        ("hīo", "hió"),
-        ("hīe", "hié"),
-        ("ān-līpig", "án-lípig"),
-    ]:
+    for word, sent in [("heāfod", "heáfod"), ("sīe", "síe"), ("Iudēa", "Iudéa")]:
         _lookup(tmp_path, transport).find(word)
         assert ("POST", search_url([sent], "headword")) in transport.calls
 
