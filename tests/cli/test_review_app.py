@@ -517,6 +517,25 @@ def test_f2_f3_step_between_entries(tmp_path) -> None:
     assert "ān" in body
 
 
+def test_pane_header_shows_ranked_scores_and_a_close_call(tmp_path) -> None:
+    session = _two_lines(tmp_path)
+    entries = _view(_entry("000002", "twā"), _entry("000001", "ān"))
+    scored = EntryView(entries.entries, entries.matches, None, (0.80, 0.78))
+    fake = FakeEntries(scored)
+
+    async def scenario(pilot, app):
+        pane = app.query_one("#entry-pane")
+        first = str(pane.border_title)
+        await pilot.press("f3")
+        return first, str(pane.border_title)
+
+    first, second = _run(session, scenario, fake)
+    assert first.startswith("entry 1 of 2 · 000002")
+    assert first.endswith("80% match · close call")
+    assert second.startswith("entry 2 of 2 · 000001")
+    assert second.endswith("78% match · close call")
+
+
 def test_several_entries_show_a_count(tmp_path) -> None:
     session = _two_lines(tmp_path)
     entries = FakeEntries(_view(_entry("000001", "ān"), _entry("000002", "twā")))

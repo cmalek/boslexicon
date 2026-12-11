@@ -9,6 +9,7 @@ entry on show and whether its senses are expanded. It renders through
 
 from __future__ import annotations
 
+from math import floor
 from typing import TYPE_CHECKING, Protocol
 
 from rich.text import Text
@@ -21,6 +22,16 @@ if TYPE_CHECKING:
 
 #: The site page of an entry, filled with its six-digit id.
 ENTRY_URL = "https://bosworthtoller.com/{entry_id}"
+
+#: Marks the two best-scoring entries when their scores are almost equal.
+CLOSE_CALL_MARK = "close call"
+
+#: A badge needs at least this many candidates; the close-call mark goes on
+#: this many of the best ones.
+_TOP_TWO = 2
+
+#: Float noise allowed before flooring a score to a whole percent.
+_PERCENT_EPSILON = 1e-9
 
 
 class EntryProviderLike(Protocol):
@@ -156,16 +167,38 @@ class EntryBrowser:
         Name the entry on show and its place among the view's entries.
 
         Returns:
-            ``entry N of M · <id> · <headword>``, or ``no entry``.
+            ``entry N of M · <id> · <headword>``, or ``no entry``. With
+            several candidates it ends in ``· P% match`` (the score
+            floored to a whole percent) and, on the two best entries when
+            their scores are close, ``· close call``.
 
         """
         if self._view is None or not self._view.entries:
             return "no entry"
         entry = self._view.entries[self._index]
-        return (
+        title = (
             f"entry {self._index + 1} of {self.count}"
             f" · {entry.entry_id} · {entry.headword}"
         )
+        return title + self._badge()
+
+    def _badge(self) -> str:
+        """
+        Format the match score and close-call marker of the entry on show.
+
+        Returns:
+            The header suffix, empty for a single candidate or a view
+            without scores.
+
+        """
+        view = self._view
+        if view is None or self.count < _TOP_TWO or self._index >= len(view.scores):
+            return ""
+        percent = floor(view.scores[self._index] * 100 + _PERCENT_EPSILON)
+        badge = f" · {percent}% match"
+        if view.close_call and self._index < _TOP_TWO:
+            badge += f" · {CLOSE_CALL_MARK}"
+        return badge
 
     def body(self) -> Text:
         """
