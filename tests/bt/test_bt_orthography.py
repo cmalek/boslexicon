@@ -2,47 +2,16 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 from boslexicon.models.bt_entry import BTEntry, BTEntryRef, BTInline, BTSense
 from boslexicon.services.bt_parser import BTEntryParser
 
-#: A small hand-written page. Every acute in it is either Old English (and
-#: must become a macron) or not (and must stay). The comments say which.
-PAGE = """<!doctype html><html><body>
-<h1 class="btd--entry-headword">án-lípig</h1>
-<ul class="btd--entry-word-categories"><li><strong>adjective</strong></li></ul>
-<section class="btd--entry-grammar-box"><div class="btd--entry-section-title">
-Grammar</div><section class="btd--entry-grammar btd--old-english" lang="oen"
-><span class="base">án-lípig,
-</span><span class="variant" data-full="ánlýpig">-lýpig</span>; adj.
-[án one; hlíp, hlýp]</section></section>
-<div class="btd--two-columns-md-gap">
-<section class="btd--entry-etymology"><div class="btd--entry-section-title">
-Etymology</div><div class="btd--entry-etymology-item">
-<span class="btd--entry-etymology-source">Goth.</span>
-<span class="cognate">áinlif</span> from án one</div></section>
-<section class="btd--entry-derived-forms"><span class="btd--entry-derived-form"
->ge-búan</span></section>
-<section class="btd--entry-linked"><div class="btd--entry-section-title">
-Linked entries</div>v. <a href="/700">ag-lǽca</a>, <a href="/1888">eá-lípig</a>
-</section>
-</div>
-<section class="btd--entry-body"><div>
-<section class="btd--entry-sense" data-num="I."><div class="btd--entry-definition">
-<span class="equivalent lang-eng">solitary at the café</span>; the word bútan,
-<span class="citation">sócn</span>
-<section class="btd--entry-linked">(v. <a href="/9">sár</a>)</section>
-<section class="btd--entry-etymology">[ R. Glouc. ók : Dut. eek]</section>
-<ul class="btd--entry-sense-references">And gýn sóðre</ul>
-</div><ul class="btd--entry-sense-examples">
-<li class="btd--entry-sense-example">
-<p class="original btd--old-english" lang="oen">Se ðá <span class="citation"
->ánlýpig</span> eáde, <b>steáp</b> [MS. ánlýpi]</p>
-<p class="translation lang-eng" lang="eng">the café man, eá</p>
-<ul class="btd--entry-sense-references"><li class="btd--entry-sense-reference"
->Gú. 641</li></ul></li>
-<li class="btd--entry-sense-example">Gif hwá <span class="citation">synderlíce</span>
-</li></ul></section></div></section>
-</body></html>"""
+FIXTURES = Path(__file__).parent / "fixtures"
+
+#: A small hand-written page (``fixtures/oe_orthography.html``). Every acute in
+#: it is either Old English (and must become a macron) or not (and must stay).
+PAGE = (FIXTURES / "oe_orthography.html").read_text(encoding="utf-8")
 
 
 def parse() -> BTEntry:
