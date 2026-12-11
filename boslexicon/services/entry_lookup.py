@@ -126,6 +126,8 @@ class EntryLookup:
         Raises:
             LookupFailed: A request failed or the site answered with
                 something that is not a search result.
+            OSError: A fetched page could not be written to the cache.
+            UnicodeDecodeError: A fetched page is not UTF-8.
 
         Returns:
             The six-digit ids, in the order the site listed the pages.
@@ -167,7 +169,7 @@ class EntryLookup:
 
         """
         for page in pages:
-            entry_id = page.url.rsplit("/", 1)[-1]
+            entry_id = page.entry_id
             if not is_entry_id(entry_id):
                 logger.warning("skipped %s: not an entry page URL", page.url)
                 continue

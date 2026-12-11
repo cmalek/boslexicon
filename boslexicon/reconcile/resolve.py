@@ -230,10 +230,10 @@ def _page_entry_ids(pages: Sequence[EntryPage]) -> tuple[str, ...]:
         pages: The pages fetched for one instance.
 
     Returns:
-        Each page URL's last path segment, zero-padded to six digits.
+        Each page's :attr:`~boslexicon.reconcile.fetch.EntryPage.entry_id`.
 
     """
-    return tuple(page.url.rsplit("/", 1)[-1].zfill(6) for page in pages)
+    return tuple(page.entry_id for page in pages)
 
 
 def _failed(  # noqa: PLR0913

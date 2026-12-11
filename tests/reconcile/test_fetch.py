@@ -615,3 +615,8 @@ class TestFetchEntries:
         )
 
         assert sleep.calls == [0.0001]
+
+
+def test_an_entry_page_knows_its_six_digit_id() -> None:
+    assert EntryPage(url=entry_url(465), document="").entry_id == "000465"
+    assert EntryPage(url="https://example.org/465", document="").entry_id == "000465"

@@ -92,6 +92,17 @@ class EntryPage:
     url: str
     document: str
 
+    @property
+    def entry_id(self) -> str:
+        """
+        The page's entry id.
+
+        Returns:
+            The URL's last path segment, zero-padded to six digits.
+
+        """
+        return self.url.rsplit("/", 1)[-1].zfill(6)
+
 
 def entry_url(result_id: int) -> str:
     """
