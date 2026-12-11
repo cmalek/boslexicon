@@ -135,7 +135,7 @@ class SourceLanguageClassifier:
         )
         known = {language.value for language in SourceLanguage}
         for heading, value in raw.items():
-            if value not in known:
+            if not isinstance(value, str) or value not in known:
                 msg = f"{path}: override for {heading!r}: unknown language {value!r}"
                 raise LexiconDataError(msg)
         return {h.strip(): SourceLanguage(str(v)) for h, v in raw.items()}

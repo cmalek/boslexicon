@@ -49,7 +49,7 @@ The data file prints a long diphthong without a hyphen and with the macron on it
 
 Across the 506 cached pages, 239 ``ge`` + ``á``/``ó`` words fall in Old English fields. 29 are read A: 8 by exact stem and 21 by skeleton. 210 are read B. The A words are the forms of ``ge-āgnian``/``ge-āhnian``, ``ge-āhsian``, ``ge-axian``/``ge-acsian``, ``ge-ārian`` and ``ge-ascian`` (``geáscodon``, ``geáscade``). The B words include ``geár`` and its forms (``geára`` 60, ``geár`` 32, ``geáre`` 30), ``geó``, ``geáp``, ``geát``, ``Geáta``, ``geómor`` and ``geoguð`` and their forms.
 
-One reading was decided by a dialect spelling and would have been B on exact vowels: ``geágenudu`` (stem ``āgnian``, vowels differ). ``geáscodon`` and ``geáscade`` first matched the noun ``ge-ǣsce`` through ``a`` for ``æ``; with whole endings required of noun stems they match ``ge-ascian`` with the same vowels. ``geáxode`` matches ``ge-acsian`` and ``ge-axian`` alike, since ``x`` reads as ``ks`` and ``c`` as ``k``. The entry's own forms alone give 9 of the 29 A readings; the lexicon gives all 29.
+One reading was decided by a dialect spelling and would have been B on exact vowels: ``geágenudu`` (it matches the stem ``agan``; the vowels differ). ``geáscodon`` and ``geáscade`` first matched the noun ``ge-ǣsce`` through ``a`` for ``æ``; with whole endings required of noun stems they match ``ge-ascian`` with the same vowels. ``geáxode`` matches ``ge-acsian`` and ``ge-axian`` alike, since ``x`` reads as ``ks`` and ``c`` as ``k``. The entry's own forms alone give 9 of the 29 A readings; the lexicon gives all 29.
 
 Consequences
 ------------

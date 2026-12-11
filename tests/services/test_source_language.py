@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from typing import TYPE_CHECKING
+from pathlib import Path
 
 import pytest
 
@@ -13,9 +13,6 @@ from boslexicon.services.abbreviation_index import AbbreviationIndex, LexiconDat
 from boslexicon.services.source_language import SourceLanguageClassifier
 from boslexicon.services.source_language_rules import OE_RULES, KeywordRules
 from boslexicon.settings import Settings
-
-if TYPE_CHECKING:
-    from pathlib import Path
 
 OE = SourceLanguage.OE
 ME = SourceLanguage.ME
@@ -237,6 +234,26 @@ class TestOverrides:
         with pytest.raises(LexiconDataError, match="klingon") as error:
             _classifier(tmp_path, [("Orm.", "x")], overrides={"Orm.": "klingon"})
         assert "languages" in str(error.value) or ".json" in str(error.value)
+
+    def test_a_non_string_override_value_is_an_error_not_a_traceback(
+        self, tmp_path: Path
+    ) -> None:
+        with pytest.raises(LexiconDataError, match="override for 'Orm.'"):
+            _classifier(tmp_path, [("Orm.", "x")], overrides={"Orm.": ["oe"]})  # type: ignore[dict-item]
+
+    def test_the_shipped_overrides_name_real_headings(self) -> None:
+        settings = Settings()
+        classifier = SourceLanguageClassifier(
+            AbbreviationIndex(Path(settings.abbreviations_file)),
+            Path(settings.abbreviation_languages_file),
+        )
+        assert not classifier.warnings
+        by_heading = {
+            r.heading.strip(): classifier.verdict(r).language
+            for r in classifier.index.records
+        }
+        assert by_heading["Chron. Abing."] is SourceLanguage.OE
+        assert by_heading["Octo Vit. cap[it]."] is SourceLanguage.OE
 
     @pytest.mark.parametrize("content", ["[1, 2]", "{not json", '"oe"'])
     def test_override_file_must_be_a_json_object(
