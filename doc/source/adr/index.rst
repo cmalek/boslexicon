@@ -13,3 +13,4 @@ repository root. A later yes is written there first.
    0003-parse-bosworthtoller-entry-pages-into-a-typed-entry-model
    0004-review-edits-a-snippet-beside-the-parsed-site-entry
    0005-read-bosworth-toller-abbreviations-and-the-language-of-cited-works
+   0006-tell-the-ge-prefix-before-a-long-vowel-from-a-diphthong
