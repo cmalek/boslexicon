@@ -389,8 +389,9 @@ class _EntryRenderer:
         """
         Append inline runs, each in its kind's style.
 
-        Runs are joined with one space, except before a closing mark
-        (:data:`_CLOSERS`) or after an opening bracket (:data:`_OPENERS`).
+        Empty runs are skipped. Runs are joined with one space, except
+        before a closing mark (:data:`_CLOSERS`) or after an opening
+        bracket (:data:`_OPENERS`).
 
         Args:
             inlines: The runs to append.
@@ -398,6 +399,8 @@ class _EntryRenderer:
         """
         previous = ""
         for inline in inlines:
+            if not inline.text:
+                continue
             if previous and previous[-1:] not in _OPENERS:
                 if inline.text[:1] not in _CLOSERS:
                     self.text.append(" ")

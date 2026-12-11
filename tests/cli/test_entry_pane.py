@@ -365,3 +365,22 @@ def test_no_space_is_added_after_an_opening_bracket():
     )
     plain = render_entry(entry, SenseMatch((0,), (), ())).plain
     assert "a thing (hand) or [foot]" in plain
+
+
+def test_an_empty_inline_run_does_not_glue_its_neighbours():
+    entry = BTEntry(
+        entry_id="000001",
+        headword="x",
+        senses=[
+            BTSense(
+                label="I.",
+                definition=[
+                    BTInline(text="alpha"),
+                    BTInline(text=""),
+                    BTInline(text="beta"),
+                ],
+            )
+        ],
+    )
+    plain = render_entry(entry, SenseMatch((0,), (), ())).plain
+    assert "alpha beta" in plain
