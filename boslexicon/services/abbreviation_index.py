@@ -396,26 +396,6 @@ class AbbreviationIndex:
             return None
         return last
 
-    def find_language_label(self, text: str) -> str | None:
-        """
-        Find a label of a language other than Old English in `text`.
-
-        Labels match as printed (case-sensitive) and as whole tokens, with
-        or without the spaces between their parts and the final ``.``:
-        ``O.H.Ger.`` and ``Goth,`` are found, ``Gothic`` and ``lat.`` are not.
-
-        Args:
-            text: An example's text.
-
-        Returns:
-            The label as the list spells it (``O. H. Ger.``), or ``None``.
-
-        """
-        for label, pattern in self._labels:
-            if pattern.search(text):
-                return label
-        return None
-
     def find_language_labels(self, text: str) -> list[tuple[str, int, int]]:
         """
         Find every foreign-language label in `text`, with its span.
@@ -424,9 +404,12 @@ class AbbreviationIndex:
             text: An example's text.
 
         Returns:
-            ``(label, start, end)`` for each occurrence, by
-            :meth:`find_language_label`'s rules, in text order; a shorter
-            label inside a longer one's span is not repeated.
+            ``(label, start, end)`` for each occurrence, in text order; a
+            shorter label inside a longer one's span is not repeated. Labels
+            match as printed (case-sensitive) and as whole tokens, with or
+            without the spaces between their parts and the final ``.``:
+            ``O.H.Ger.`` and ``Goth,`` are found, ``Gothic`` and ``lat.``
+            are not. The label is given as the list spells it.
 
         """
         found: list[tuple[str, int, int]] = []

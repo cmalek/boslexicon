@@ -20,40 +20,15 @@ society printed both.
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
 from typing import Literal
 
 from ..models.abbreviation import SourceLanguage
+from ..models.source_language_rule import KeywordRule, RuleOutcome
 
 #: Shorthand for the Old English language value in the rule tables.
 OE = SourceLanguage.OE
 #: Shorthand for the Middle English language value in the rule tables.
 ME = SourceLanguage.ME
-
-
-@dataclass(frozen=True)
-class KeywordRule:
-    """
-    One keyword pattern and the language it is evidence for.
-
-    Args:
-        name: A short name for the evidence list.
-        pattern: The pattern searched for.
-        language: The language a match is evidence for.
-        conflicts: Whether a match lowers the confidence of a verdict for
-            another language. Publisher and editor rules do not.
-
-    """
-
-    #: A short name for the evidence list.
-    name: str
-    #: The pattern searched for.
-    pattern: re.Pattern[str]
-    #: The language a match is evidence for.
-    language: SourceLanguage
-    #: Whether a match lowers the confidence of a verdict for another
-    #: language.
-    conflicts: bool = True
 
 
 def _rule(
@@ -259,26 +234,6 @@ _SHORT_TITLE_WORDS = 2
 
 #: Where a description's clauses end, for finding its title.
 _CLAUSE_BREAK = re.compile(r"[,.;:](?:\s|$)")
-
-
-@dataclass(frozen=True)
-class RuleOutcome:
-    """
-    What the keyword rules decided for one description.
-
-    Args:
-        language: The language decided.
-        evidence: The matches, as ``tier: rule ('text')``.
-        confidence: ``low`` for a weak decision or conflicting evidence.
-
-    """
-
-    #: The language decided.
-    language: SourceLanguage
-    #: The matches, as ``tier: rule ('text')``.
-    evidence: tuple[str, ...]
-    #: ``low`` for a weak decision or conflicting evidence.
-    confidence: Literal["high", "low"]
 
 
 class KeywordRules:

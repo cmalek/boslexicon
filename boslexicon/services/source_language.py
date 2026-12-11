@@ -140,29 +140,6 @@ class SourceLanguageClassifier:
                 raise LexiconDataError(msg)
         return {h.strip(): SourceLanguage(str(v)) for h, v in raw.items()}
 
-    def verdicts(self) -> list[SourceLanguageVerdict]:
-        """
-        Classify every record.
-
-        Returns:
-            One verdict per record, in file order.
-
-        """
-        return [self.verdict(record) for record in self.index.records]
-
-    def language_of(self, record: Abbreviation) -> SourceLanguage:
-        """
-        Give the language of the texts a record cites.
-
-        Args:
-            record: A record of the index.
-
-        Returns:
-            The language of its verdict.
-
-        """
-        return self.verdict(record).language
-
     def verdict(self, record: Abbreviation) -> SourceLanguageVerdict:
         """
         Classify one record.

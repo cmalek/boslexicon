@@ -8,8 +8,10 @@ from typing import TYPE_CHECKING
 import pytest
 
 from boslexicon.models.abbreviation import SourceLanguage
+from boslexicon.models.source_language_rule import KeywordRule, RuleOutcome
 from boslexicon.services.abbreviation_index import AbbreviationIndex, LexiconDataError
 from boslexicon.services.source_language import SourceLanguageClassifier
+from boslexicon.services.source_language_rules import OE_RULES, KeywordRules
 from boslexicon.settings import Settings
 
 if TYPE_CHECKING:
@@ -270,15 +272,12 @@ class TestOverrides:
 
 
 class TestVerdicts:
-    def test_language_of_abbreviation(self, tmp_path: Path) -> None:
-        classifier = _classifier(tmp_path, [("Orm.", "The Ormulum.")])
-        assert classifier.language_of(classifier.index.records[0]) is ME
-
-    def test_verdicts_cover_every_record(self, tmp_path: Path) -> None:
+    def test_verdict_of_each_record(self, tmp_path: Path) -> None:
         classifier = _classifier(
             tmp_path, [("Orm.", "The Ormulum."), ("B.", "Beowulf.")]
         )
-        assert [v.language for v in classifier.verdicts()] == [ME, OE]
+        records = classifier.index.records
+        assert [classifier.verdict(r).language for r in records] == [ME, OE]
 
 
 class TestRefinements:
@@ -360,3 +359,11 @@ class TestRefinements:
         verdict = _verdict(tmp_path, text)
         assert verdict.language is ME
         assert verdict.confidence == "low"
+
+
+class TestRuleModels:
+    def test_rule_models_live_in_models(self) -> None:
+        assert all(isinstance(rule, KeywordRule) for rule in OE_RULES)
+        outcome = KeywordRules().decide("The Blickling Homilies.")
+        assert isinstance(outcome, RuleOutcome)
+        assert outcome.language is SourceLanguage.OE

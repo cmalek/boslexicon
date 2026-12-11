@@ -256,16 +256,22 @@ class TestFindAttribution:
         assert text[match.start : match.end] == "Met."
 
 
+def label(index: AbbreviationIndex, text: str) -> str | None:
+    """The first foreign-language label in `text`, or ``None``."""
+    found = index.find_language_labels(text)
+    return found[0][0] if found else None
+
+
 class TestFindLanguageLabel:
     def test_icelandic_label(self, index: AbbreviationIndex) -> None:
         text = "(Cf. Icel. Þú hefir mjök stungizk til þessa máls.)"
-        assert index.find_language_label(text) == "Icel."
+        assert label(index, text) == "Icel."
 
     def test_label_followed_by_comma(self, index: AbbreviationIndex) -> None:
-        assert index.find_language_label("(Goth, ga-fáhan: x)") == "Goth."
+        assert label(index, "(Goth, ga-fáhan: x)") == "Goth."
 
     def test_label_without_spaces(self, index: AbbreviationIndex) -> None:
-        assert index.find_language_label("gi-fáhan O.H.Ger. x") == "O. H. Ger."
+        assert label(index, "gi-fáhan O.H.Ger. x") == "O. H. Ger."
 
     def test_every_label_with_its_span(self, index: AbbreviationIndex) -> None:
         text = "(Goth, ga-fáhan: O. Sax. gi-fáhan.)"
@@ -275,22 +281,22 @@ class TestFindLanguageLabel:
         ]
 
     def test_named_constant_labels(self, index: AbbreviationIndex) -> None:
-        assert index.find_language_label("cf. Lat. caput") == "Lat."
-        assert index.find_language_label("cf. M. H. Ger. x") == "M. H. Ger."
-        assert index.find_language_label("cf. O. Sax. x") == "O. Sax."
+        assert label(index, "cf. Lat. caput") == "Lat."
+        assert label(index, "cf. M. H. Ger. x") == "M. H. Ger."
+        assert label(index, "cf. O. Sax. x") == "O. Sax."
 
     def test_old_english_dialect_is_not_a_foreign_label(
         self, index: AbbreviationIndex
     ) -> None:
-        assert index.find_language_label("the W. S. form hēafod") is None
+        assert label(index, "the W. S. form hēafod") is None
 
     def test_case_and_whole_token_matter(self, index: AbbreviationIndex) -> None:
-        assert index.find_language_label("a Gothic aurbi") is None
-        assert index.find_language_label("goth. lat. icel.") is None
-        assert index.find_language_label("Latin glosses") is None
+        assert label(index, "a Gothic aurbi") is None
+        assert label(index, "goth. lat. icel.") is None
+        assert label(index, "Latin glosses") is None
 
     def test_no_label(self, index: AbbreviationIndex) -> None:
-        assert index.find_language_label("Hē wæs Drihtne fylgende.") is None
+        assert label(index, "Hē wæs Drihtne fylgende.") is None
 
 
 class TestListEntities:
