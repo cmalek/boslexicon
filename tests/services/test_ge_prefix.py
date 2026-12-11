@@ -19,6 +19,7 @@ LINES = [
     "geahnian@<B>ge-āgnian,</B> -āhnian; p. ode To own, possess@geagnian",
     "geaxian@<B>ge-axian,</B> -ascian; p. ode To ask, learn@geaxian",
     "axian@<B>āxian,</B> v. āscian@axian",
+    "ascian@<B>āscian,</B> p. ode To ask@ascian",
     "gearian@<B>ge-ārian,</B> p. ode To honour, spare@gearian",
     "geascian@<B>ge-ǣsce,</B> e; f. An inquiry@geaesce",
     "gear@<B>geār,</B> es; n. A year@gear",
@@ -70,7 +71,7 @@ class TestLexicon:
     ) -> None:
         # ge-axian is unmarked in the file, but āxian is marked.
         assert lexicon.stems["axian"].kind is GeStemKind.UNMARKED
-        assert "ascian" not in lexicon.stems
+        assert lexicon.stems["ascian"].kind is GeStemKind.UNMARKED
 
     def test_short_or_unprefixed_words_are_not_stems(
         self, lexicon: GePrefixLexicon
@@ -99,7 +100,7 @@ class TestMatcher:
             ("Geáxode", "skeleton", "axian"),
             ("geácsode", "skeleton", "axian"),
             ("geárode", "skeleton", "arian"),
-            ("geáscodon", "skeleton", "æsce"),
+            ("geáscodon", "skeleton", "ascian"),
         ],
     )
     def test_prefix_reading(
@@ -115,6 +116,23 @@ class TestMatcher:
     )
     def test_diphthong_reading(self, stems: dict[str, GeStem], token: str) -> None:
         assert GeStemMatcher().match(token, stems) is None
+
+    def test_noun_stem_takes_only_a_whole_ending(self) -> None:
+        # gēan-dȳne is a compound of gēan, not ge- + a noun stem in -and-.
+        stems = {"anda": GeStem(form="ge-ānda", kind=GeStemKind.MARKED)}
+        assert GeStemMatcher().match("geándýne", stems) is None
+        assert GeStemMatcher().match("geándele", stems) is None
+        match = GeStemMatcher().match("geándan", stems)
+        assert match is not None
+        assert match.how == "skeleton"
+
+    def test_a_may_stand_for_ae_with_two_consonants(self) -> None:
+        stems = {"æscian": GeStem(form="ge-ǣscian", kind=GeStemKind.MARKED)}
+        assert GeStemMatcher().match("geáscode", stems) is not None
+
+    def test_noun_stem_with_no_ending(self) -> None:
+        stems = {"agen": GeStem(form="ge-āgen", kind=GeStemKind.MARKED)}
+        assert GeStemMatcher().match("geágn", stems) is not None
 
     def test_token_without_ge_and_long_vowel_never_matches(
         self, stems: dict[str, GeStem]

@@ -127,8 +127,8 @@ class GeStemMatcher:
 
         Returns:
             ``True`` when some prefix of `remainder` has the root's skeleton
-            and the rest starts with an ending of the stem's class (a nominal
-            stem also takes no ending).
+            and the rest starts with an ending of a verb stem's class, or is
+            exactly one ending (or nothing) for a noun or adjective stem.
 
         """
         if remainder[0] != stem[0].replace("æ", "a"):
@@ -139,10 +139,16 @@ class GeStemMatcher:
             # ``ā`` for ``ǣ`` needs more than one consonant: ``tōgēanes`` is
             # not ``ge-ǣnan``, though ``geáscodon`` is ``ge-ǣsce``.
             return False
+        nominal = endings is ENDINGS["nominal"]
         for cut in range(1, len(remainder) + 1):
-            if skeleton(remainder[:cut]) == target and remainder[cut:].startswith(
-                endings
-            ):
+            if remainder[cut - 1] in _VOWELS or skeleton(remainder[:cut]) != target:
+                # The root ends on a consonant, so a vowel after it belongs
+                # to the ending: "andȳne" is not "andy" + "-ne".
+                continue
+            rest = remainder[cut:]
+            # A verb's ending may run on (-od-e, -ig-ende); a noun's or
+            # adjective's must end the word, so gēan-dȳne is no ge- + ānd-.
+            if (rest in endings) if nominal else rest.startswith(endings):
                 return True
         return False
 
