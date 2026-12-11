@@ -55,10 +55,14 @@ The markup is not uniform, and the parser accepts each variant below. The counts
 - An etymology is a bracketed plain-text section on 54 of the 195 etymology sections, such as ``[From Latin.]``. The others hold ``div.btd--entry-etymology-item`` elements, each with a source and a cognate form, inside the same bracket text. The model keeps the printed text and the items.
 - A linked-entries block is a ``section.btd--entry-linked`` with its own title ``Linked entries``. The similar-entries block is the same element with the title ``Similar entries`` as the preceding sibling. Both read like ``v. word, word.`` with each word a link.
 
-4. Text is kept as the site prints it
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+4. Text is kept as the site prints it, except Old English
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-The site prints an acute where the file prints a macron. The parser keeps the acute. It does not call ``normalize_bt_spelling``. A consumer that compares the page with ``oe_bt.txt`` converts at that point, so the model stays a faithful copy of the page.
+The site prints an acute where the file prints a macron, and marks a long diphthong on its second vowel (``eá``). The parser spells the Old English fields with macrons, through ``OEOrthography`` in ``boslexicon.services.oe_orthography``. An acute becomes a macron, and a diphthong takes the macron on its first vowel: ``eá``, ``ió``, ``eó`` and ``ié`` become ``ēa``, ``īo``, ``ēo`` and ``īe``. The raw page stays in the cache.
+
+The converted fields are the headword, the grammar line outside its square brackets and its variants, the derived forms, the headwords of linked and similar entries, the ``citation``, ``linked`` and ``grammar`` runs, and the plain runs of an example whose original is tagged ``oen`` or carries no tag (the site omits the tag on some Old English quotations; a few poem abbreviations such as ``Gú.`` and Middle English quotes are converted wrongly, an accepted cost). The etymology, English definitions, translations, reference strings, the information box and the page's own ``regions`` keep the site's spelling. ``OEOrthography`` documents the list.
+
+``data/oe_bt.txt`` is a third spelling: it marks a diphthong on its second vowel (``heāfod``), so its macrons differ from the model's (``hēafod``). Nothing compares the two raw. Every comparison goes through the folds in ``boslexicon.services.folding``, which strip marks, so ``heāfod``, ``hēafod`` and ``heáfod`` agree. The search query sent to the site is built from the file's text by ``to_acute``, which puts each acute where the file's macron stands; that already gives the site's ``eá``.
 
 Whitespace inside a text node is collapsed to single spaces, and the text of an element is joined in document order. No other change is made to a string.
 
@@ -100,6 +104,6 @@ Modelling only the fields ``review`` shows was rejected. Widening the model late
 
 Parsing ``data-num`` into integers and letters was rejected. About one label in nine is irregular, and a repair would change what the site prints.
 
-Converting acutes to macrons inside the parser was rejected. The model is a copy of the page, and the conversion belongs to the comparison.
+Leaving every acute in the model, and converting at the comparison, was the first decision and was reversed. The review screen shows the model's text next to the file's, and the reviewer asked for macrons in Old English only. The conversion is limited to fields the parser knows to be Old English; the cache keeps the page as the site printed it.
 
 ``BeautifulSoup`` and the standard library parser were rejected. ``lxml`` is faster, reads the processing instruction, and gives XPath.
