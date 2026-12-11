@@ -146,3 +146,27 @@ def test_outside_brackets_handles_several_and_unclosed_brackets() -> None:
     assert CONVERTER.to_macrons_outside_brackets("á [é] í [ó") == "ā [é] ī [ó"
     assert CONVERTER.to_macrons_outside_brackets("[á] é") == "[á] ē"
     assert CONVERTER.to_macrons_outside_brackets("") == ""
+
+
+def test_output_is_nfc_even_when_a_mark_follows_the_converted_vowel() -> None:
+    # e + a-acute + diaeresis: the diphthong swap leaves a + diaeresis behind.
+    text = "e\u00e1\u0308"
+    once = CONVERTER.to_macrons(text)
+    assert unicodedata.is_normalized("NFC", once)
+    assert CONVERTER.to_macrons(once) == once
+
+
+def test_nested_brackets_are_skipped_by_depth() -> None:
+    assert CONVERTER.to_macrons_outside_brackets("[é [í] ó] é") == "[é [í] ó] ē"
+    assert CONVERTER.to_macrons_outside_brackets("é [á [é") == "ē [á [é"
+
+
+def test_a_stray_closing_bracket_does_not_open_a_passage() -> None:
+    assert CONVERTER.to_macrons_outside_brackets("é] á") == "ē] ā"
+
+
+def test_a_decomposed_bracketed_passage_is_composed_but_not_converted() -> None:
+    text = unicodedata.normalize("NFD", "á [á] é")
+    result = CONVERTER.to_macrons_outside_brackets(text)
+    assert result == "ā [á] ē"
+    assert unicodedata.is_normalized("NFC", result)

@@ -3,11 +3,18 @@ Spell Old English the way this project does: with macrons.
 
 bosworthtoller.com marks long vowels with acute accents and marks a long
 diphthong with the acute on its second vowel (``eá``, ``ió``, ``eó``, ``ié``).
-The rest of this project, and the dictionary data file, use macrons, with the
-mark on the first vowel of a diphthong (``ēa``, ``īo``, ``ēo``, ``īe``).
-:class:`OEOrthography` converts the first spelling to the second. It is applied
+The parsed entry model spells them with macrons, with the mark on the first
+vowel of a diphthong (``ēa``, ``īo``, ``ēo``, ``īe``).
+:class:`OEOrthography` converts the site's spelling to that one. It is applied
 only to text the parser knows to be Old English; see
 :mod:`boslexicon.services.bt_parser`.
+
+``data/oe_bt.txt`` is a different spelling again: it marks a long diphthong on
+its second vowel (``heāfod``, ``eā``), so its macrons and the model's
+(``hēafod``) differ for diphthongs. Every comparison between the two goes
+through :func:`boslexicon.services.folding.fold_text` and its relatives, which
+strip marks, so ``heāfod`` and ``hēafod`` fold to the same word. Nothing may
+compare them raw.
 """
 
 from __future__ import annotations
@@ -47,9 +54,6 @@ _SECOND_UNMARKED = str.maketrans(
 #: in any mix of cases, with the acute on the second vowel.
 _SITE_DIPHTHONG = re.compile(r"([eE][áÁóÓ]|[iI][óÓéÉ])")
 
-#: One square-bracketed passage, or an unclosed one running to the end.
-_BRACKETED = re.compile(r"(\[[^\]]*(?:\]|$))")
-
 
 class OEOrthography:
     """
@@ -57,6 +61,11 @@ class OEOrthography:
 
     Stateless: one instance can be shared. The caller decides which text is
     Old English and passes only that.
+
+    The diphthong rule is purely orthographic. A prefix followed by an acuted
+    vowel that the site writes unhyphenated (``ge`` + ``á`` in ``geáhnode``)
+    looks like the diphthong ``eá`` and becomes ``gēahnode``; the rule does not
+    try to tell the two apart.
 
     """
 
@@ -78,7 +87,7 @@ class OEOrthography:
         """
         composed = unicodedata.normalize("NFC", text)
         swapped = _SITE_DIPHTHONG.sub(self._swap_diphthong, composed)
-        return swapped.translate(ACUTE_TO_MACRON)
+        return unicodedata.normalize("NFC", swapped.translate(ACUTE_TO_MACRON))
 
     def to_macrons_outside_brackets(self, text: str) -> str:
         """
@@ -91,14 +100,48 @@ class OEOrthography:
             text: A grammar line.
 
         Returns:
-            The text with the unbracketed parts converted by
-            :meth:`to_macrons`; bracketed passages are kept as they are.
+            The text in NFC with the unbracketed parts converted by
+            :meth:`to_macrons`. A bracketed passage (nested brackets by
+            depth, an unclosed one to the end) is composed to NFC but
+            otherwise kept as it is.
 
         """
-        parts = _BRACKETED.split(text)
         return "".join(
-            part if part.startswith("[") else self.to_macrons(part) for part in parts
+            unicodedata.normalize("NFC", part) if bracketed else self.to_macrons(part)
+            for part, bracketed in self._segments(text)
         )
+
+    @staticmethod
+    def _segments(text: str) -> list[tuple[str, bool]]:
+        """
+        Split `text` into runs inside and outside square brackets.
+
+        Args:
+            text: Any text.
+
+        Returns:
+            ``(run, bracketed)`` pairs in order. A bracketed run holds its
+            brackets and any nested ones; a ``]`` with no opening ``[`` is
+            ordinary text.
+
+        """
+        segments: list[tuple[str, bool]] = []
+        depth = 0
+        start = 0
+        for index, char in enumerate(text):
+            if char == "[":
+                if depth == 0 and index > start:
+                    segments.append((text[start:index], False))
+                    start = index
+                depth += 1
+            elif char == "]" and depth:
+                depth -= 1
+                if depth == 0:
+                    segments.append((text[start : index + 1], True))
+                    start = index + 1
+        if start < len(text):
+            segments.append((text[start:], depth > 0))
+        return segments
 
     @staticmethod
     def _swap_diphthong(match: re.Match[str]) -> str:
