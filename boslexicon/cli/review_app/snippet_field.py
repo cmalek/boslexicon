@@ -261,23 +261,28 @@ class SnippetField(TextArea):
             return
         self._consume(event)
 
-    async def _on_mouse_down(self, event: events.MouseDown) -> None:
+    async def _on_mouse_down(self, event: events.MouseDown) -> None:  # noqa: ARG002
         """
         Drop a pending dead-key mark when the user clicks in the field.
+
+        Textual runs TextArea's own handler as well (it walks the MRO), so
+        this one does not call ``super()``.
 
         Args:
             event: The mouse press.
 
         Side Effects:
-            Clears the pending mark, then lets TextArea move the cursor.
+            Clears the pending mark.
 
         """
         self._pending = None
-        await super()._on_mouse_down(event)
 
-    def _on_blur(self, event: events.Blur) -> None:
+    def _on_blur(self, event: events.Blur) -> None:  # noqa: ARG002
         """
         Drop a pending dead-key mark when the field loses focus.
+
+        Textual runs TextArea's own handler as well, so this one does not
+        call ``super()``.
 
         Args:
             event: The blur event.
@@ -287,7 +292,6 @@ class SnippetField(TextArea):
 
         """
         self._pending = None
-        super()._on_blur(event)
 
     async def _on_paste(self, event: events.Paste) -> None:
         """

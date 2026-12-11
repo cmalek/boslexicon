@@ -290,3 +290,33 @@ def test_a_pending_mark_is_dropped_by_a_click() -> None:
 
     assert MACRON not in _run(scenario)
     assert "ē" not in _run(scenario)
+
+
+def test_textarea_blur_and_mouse_down_handlers_run_once(monkeypatch) -> None:
+    calls: list[str] = []
+    real_blur = TextArea._on_blur
+    real_down = TextArea._on_mouse_down
+
+    def blur(self, event):
+        calls.append("blur")
+        return real_blur(self, event)
+
+    async def down(self, event):
+        calls.append("down")
+        await real_down(self, event)
+
+    monkeypatch.setattr(TextArea, "_on_blur", blur)
+    monkeypatch.setattr(TextArea, "_on_mouse_down", down)
+
+    async def scenario(pilot: Pilot[None], field: SnippetField) -> list[str]:
+        await _reset(pilot, field, "xy")
+        calls.clear()
+        await pilot.click(SnippetField, offset=(1, 0))
+        await pilot.pause()
+        pilot.app.query_one("#other").focus()
+        await pilot.pause()
+        return list(calls)
+
+    seen = _run(scenario)
+    assert seen.count("down") == 1
+    assert seen.count("blur") == 1
