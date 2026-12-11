@@ -78,6 +78,10 @@ class FetchError(Exception):
     """A request to bosworthtoller.com could not be completed."""
 
 
+#: How many digits an entry id has.
+ENTRY_ID_DIGITS = 6
+
+
 @dataclass(frozen=True)
 class EntryPage:
     """
@@ -98,10 +102,30 @@ class EntryPage:
         The page's entry id.
 
         Returns:
-            The URL's last path segment, zero-padded to six digits.
+            See :func:`entry_id_from_url`.
 
         """
-        return self.url.rsplit("/", 1)[-1].zfill(6)
+        return entry_id_from_url(self.url)
+
+
+def entry_id_from_url(url: str) -> str:
+    """
+    Read the entry id from an entry page URL; the one derivation of it.
+
+    Args:
+        url: An entry page URL, such as ``https://bosworthtoller.com/465``.
+
+    Returns:
+        The last path segment zero-padded to six digits when it is one to
+        six ASCII digits and not all zeros; otherwise the segment as it
+        is (empty for a trailing slash), which is not a valid entry id.
+
+    """
+    segment = url.rsplit("/", 1)[-1]
+    valid = 0 < len(segment) <= ENTRY_ID_DIGITS and segment.isascii()
+    if valid and segment.isdigit() and segment.strip("0"):
+        return segment.zfill(ENTRY_ID_DIGITS)
+    return segment
 
 
 def entry_url(result_id: int) -> str:
@@ -281,8 +305,7 @@ def _cache_path(cache_dir: Path, url: str) -> Path:
     The cache file for an entry `url`, named after the numeric id in its
     path, e.g. ``000465.html``. Never a name derived from a query word.
     """
-    entry_id = url.rsplit("/", 1)[-1]
-    return cache_dir / f"{entry_id}.html"
+    return cache_dir / f"{entry_id_from_url(url)}.html"
 
 
 def _headers(user_agent: str) -> dict[str, str]:

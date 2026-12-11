@@ -17,11 +17,13 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from boslexicon.models.bt_entry import is_entry_id
 from boslexicon.reconcile.fetch import (
     EntryPage,
     FetchError,
     Response,
     Timeout,
+    _cache_path,
     entry_url,
     fetch_entries,
     matching_entry_urls,
@@ -620,3 +622,14 @@ class TestFetchEntries:
 def test_an_entry_page_knows_its_six_digit_id() -> None:
     assert EntryPage(url=entry_url(465), document="").entry_id == "000465"
     assert EntryPage(url="https://example.org/465", document="").entry_id == "000465"
+
+
+def test_a_url_without_a_valid_id_gives_no_padded_id() -> None:
+    for url in ("https://example.org/465/", "https://example.org/0", "https://x/abc"):
+        entry_id = EntryPage(url=url, document="").entry_id
+        assert not is_entry_id(entry_id), url
+
+
+def test_the_cache_file_is_named_by_the_same_entry_id() -> None:
+    page = EntryPage(url="https://example.org/465", document="")
+    assert _cache_path(Path("c"), page.url) == Path("c") / "000465.html"
