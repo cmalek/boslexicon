@@ -94,7 +94,7 @@ def _bracketed_entry() -> BTEntry:
     )
 
 
-def test_etymology_match_replaces_the_no_sense_banner():
+def test_etymology_match_adds_to_the_no_sense_banner():
     match = SenseMatch(
         path=None,
         present=(),
@@ -103,8 +103,9 @@ def test_etymology_match_replaces_the_no_sense_banner():
     )
     plain = render_entry(_bracketed_entry(), match).plain
     assert "bracketed passage found in the etymology" in plain
-    assert "no sense holds a query word" not in plain
-    assert "munecas: absent" not in plain
+    # The reviewer still sees that no sense holds the query words.
+    assert "no sense holds a query word" in plain
+    assert "munecas: absent" in plain
 
 
 def test_etymology_match_underlines_the_passage_words_in_the_etymology():

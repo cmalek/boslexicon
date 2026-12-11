@@ -14,8 +14,8 @@ Layout
   preface when the page has them.
 * A banner naming every query word that no sense holds (or that no sense
   matched at all). When the flag sits in a bracketed passage and the
-  etymology holds it, the banner says so instead, and the passage's words
-  are underlined in the etymology.
+  etymology holds it, a further banner line says so and the passage's
+  words are underlined in the etymology.
 * The sense tree, indented by depth with each printed label verbatim. The
   matched sense is marked with ``▶`` and shows its definition and every
   example; every other sense shows its label, definition and an example
@@ -223,12 +223,11 @@ class _EntryRenderer:
         """
         Append the query words, absent ones flagged, when any is missing.
 
-        Nothing is added when every query word is held by some sense.
+        Nothing is added when every query word is held by some sense. When
+        no sense holds one but the etymology holds the bracketed passage,
+        a line saying so follows the query words.
         """
         if self.match.path is not None and not self.match.absent:
-            return
-        if self.match.path is None and self.match.etymology:
-            self.text.append(ETYMOLOGY_BANNER + "\n", style=FOUND_STYLE)
             return
         if self.match.path is None:
             self.text.append("no sense holds a query word\n", style=BANNER_STYLE)
@@ -236,6 +235,8 @@ class _EntryRenderer:
             self.text.append(f"{word}: found\n", style=FOUND_STYLE)
         for word in self.match.absent:
             self.text.append(f"{word}: absent\n", style=BANNER_STYLE)
+        if self.match.path is None and self.match.etymology:
+            self.text.append(f"{ETYMOLOGY_BANNER}\n", style=FOUND_STYLE)
 
     def _senses(
         self, senses: Sequence[BTSense], prefix: tuple[int, ...], depth: int
