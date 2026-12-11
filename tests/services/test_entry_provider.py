@@ -428,3 +428,15 @@ def test_an_entry_id_that_is_not_six_ascii_digits_is_never_read(tmp_path, bad):
     view = provider.for_row(_row((bad,)))
     assert view.entries == ()
     assert view.problem == PROBLEM_NOT_CACHED
+
+
+def test_lookup_with_several_ids_records_and_shows_them_all(tmp_path):
+    fake = _FakeLookup(["048274", "000465"])
+    provider, _ = _provider(tmp_path, fake, pages=("048274", "000465"))
+    row = _row()
+    append_failure(tmp_path / "state", row)
+    view = provider.lookup(row, "gehende")
+    assert sorted(e.entry_id for e in view.entries) == ["000465", "048274"]
+    assert len(view.matches) == len(view.scores) == 2
+    (stored,) = failures_for(tmp_path / "state", FLAG)
+    assert stored.entry_ids == ("048274", "000465")

@@ -161,3 +161,11 @@ def test_a_row_sharing_an_instance_with_a_linked_row_keeps_its_ids(
     _seed(tmp_path, [linked, pending])
     assert _backfill(tmp_path, cache).run(FLAG).linked == 1
     assert _ids(tmp_path) == [("000465",), ("048274",)]
+
+
+def test_unlinked_leaves_out_rows_without_query_words(
+    tmp_path: Path, cache: Path
+) -> None:
+    # A row with no query words can never be linked, so it is not in "of M".
+    _seed(tmp_path, [_row(1, ("gehende",)), _row(2, ())])
+    assert _backfill(tmp_path, cache).unlinked(FLAG) == 1

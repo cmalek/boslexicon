@@ -105,9 +105,10 @@ them. ``link-entries`` reads the cached entry pages under
 ``reconcile/cache/`` and gives each row that has no ids, and stores query
 words, every cached page whose search text holds all of those words
 (macrons read as acutes, ``ð`` and ``þ`` as one letter). Rows that
-already have ids are left alone. It prints ``linked N of M rows``, adding
-how many cached pages it skipped as unreadable, and takes the same lock
-as ``resolve`` and ``review``. It sends no request.
+already have ids are left alone. It prints ``linked N of M rows``, where
+M counts the rows it could try (no ids, some query words), adding how
+many cached pages it skipped as unreadable, and takes the same lock as
+``resolve`` and ``review``. It sends no request.
 A row it cannot link can still be looked up with ``F5`` in ``review``.
 
 What ``review`` does

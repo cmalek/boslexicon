@@ -73,13 +73,15 @@ class EntryBackfill:
 
     def unlinked(self, flag: str) -> int:
         """
-        Count the rows of `flag` that have no entry ids.
+        Count the rows of `flag` that :meth:`run` can try to link.
 
         Args:
             flag: The flag whose ledger rows to count.
 
         Returns:
-            The number of rows of `flag` with empty ``entry_ids``.
+            The number of rows of `flag` with empty ``entry_ids`` and at
+            least one query word; a row without query words can never be
+            linked from the cache, so it is not counted.
 
         """
         return len(self._pending(flag))
@@ -105,7 +107,7 @@ class EntryBackfill:
             be read and were skipped.
 
         """
-        pending = [row for row in self._pending(flag) if row.query_words]
+        pending = self._pending(flag)
         if not pending:
             return BackfillResult(linked=0)
         index, unreadable = self._search_index()
@@ -124,16 +126,21 @@ class EntryBackfill:
 
     def _pending(self, flag: str) -> list[Failure]:
         """
-        The rows of `flag` with empty ``entry_ids``, in ledger order.
+        The rows of `flag` the backfill can link, in ledger order.
 
         Args:
             flag: The flag whose ledger rows to read.
 
         Returns:
-            Each row of `flag` whose ``entry_ids`` is empty.
+            Each row of `flag` whose ``entry_ids`` is empty and that has
+            query words.
 
         """
-        return [row for row in failures_for(self._state_dir, flag) if not row.entry_ids]
+        return [
+            row
+            for row in failures_for(self._state_dir, flag)
+            if not row.entry_ids and row.query_words
+        ]
 
     def _search_index(self) -> tuple[dict[str, str], int]:
         """
