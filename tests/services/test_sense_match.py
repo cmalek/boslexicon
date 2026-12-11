@@ -116,21 +116,23 @@ def _with_etymology(text: str, *senses: BTSense) -> BTEntry:
     )
 
 
-PASSAGE = ("Orm", "ainlepi", "onlepi", "elpi")
+PASSAGE = ("Orm", "Ainlepi", "onlepi", "elpi")
 ETYMOLOGY = "Orm. ainlepi; A.R. onlepi, elpi: Laym. anlæpi"
+#: The passage words that are not source labels.
+CONTENT = ("Ainlepi", "onlepi", "elpi")
 
 
 def test_bracketed_passage_is_found_in_the_etymology_when_no_sense_matches() -> None:
     entry = _with_etymology(ETYMOLOGY, _sense("single sole"))
     match = SenseMatcher().match(entry, ["munecas"], passage_words=PASSAGE)
     assert match.path is None
-    assert match.etymology == PASSAGE
+    assert match.etymology == CONTENT
 
 
 def test_etymology_words_keep_the_spelling_of_the_passage() -> None:
     entry = _with_etymology("orm ainlepi onlepi elpi", _sense("zzz"))
     match = SenseMatcher().match(entry, ["munecas"], passage_words=PASSAGE)
-    assert match.etymology == PASSAGE
+    assert match.etymology == CONTENT
 
 
 def test_a_sense_that_matches_keeps_the_etymology_out_of_it() -> None:
@@ -152,12 +154,47 @@ def test_an_entry_without_etymology_has_no_etymology_match() -> None:
 
 
 def test_the_etymology_must_hold_at_least_half_of_the_passage_words() -> None:
-    entry = _with_etymology("Orm. ainlepi", _sense("zzz"))
+    entry = _with_etymology("ainlepi onlepi", _sense("zzz"))
     matcher = SenseMatcher()
-    assert matcher.match(entry, ["q"], passage_words=PASSAGE).etymology == (
-        "Orm",
-        "ainlepi",
+    found = matcher.match(entry, ["q"], passage_words=CONTENT)
+    assert found.etymology == ("Ainlepi", "onlepi")
+    five = (*CONTENT, "extra", "more")
+    assert matcher.match(entry, ["q"], passage_words=five).etymology == ()
+
+
+def test_a_one_word_passage_never_uses_the_etymology() -> None:
+    entry = _with_etymology("meet", _sense("zzz"))
+    match = SenseMatcher().match(entry, ["q"], passage_words=("meet",))
+    assert match.etymology == ()
+
+
+def test_one_matching_word_of_a_two_word_passage_is_not_enough() -> None:
+    entry = _with_etymology("Icel. something else", _sense("zzz"))
+    match = SenseMatcher().match(entry, ["q"], passage_words=("Icel", "cedil"))
+    assert match.etymology == ()
+    # Even a label plus a content word that both occur is one real word.
+    entry = _with_etymology("Icel. cedil", _sense("zzz"))
+    match = SenseMatcher().match(entry, ["q"], passage_words=("Icel", "cedil"))
+    assert match.etymology == ()
+
+
+def test_source_labels_are_ignored_when_counting_words_and_hits() -> None:
+    entry = _with_etymology("Icel. Goth. Lat. alpha beta", _sense("zzz"))
+    passage = ("Icel", "Goth", "Lat", "alpha", "beta", "gamma", "delta")
+    matcher = SenseMatcher()
+    # Without the labels the passage is alpha beta gamma delta: 2 of 4 hit.
+    assert matcher.match(entry, ["q"], passage_words=passage).etymology == (
+        "alpha",
+        "beta",
     )
-    assert (
-        matcher.match(entry, ["q"], passage_words=(*PASSAGE, "extra")).etymology == ()
-    )
+    only_labels = _with_etymology("Icel. Goth. Lat.", _sense("zzz"))
+    assert matcher.match(only_labels, ["q"], passage_words=passage).etymology == ()
+
+
+def test_a_two_word_passage_needs_both_words() -> None:
+    entry = _with_etymology("alpha", _sense("zzz"))
+    matcher = SenseMatcher()
+    assert matcher.match(entry, ["q"], passage_words=("alpha", "beta")).etymology == ()
+    both = _with_etymology("alpha beta", _sense("zzz"))
+    found = matcher.match(both, ["q"], passage_words=("alpha", "beta"))
+    assert found.etymology == ("alpha", "beta")

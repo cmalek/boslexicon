@@ -379,7 +379,7 @@ def test_flag_in_an_etymology_bracket_is_matched_against_the_shown_entrys_etymol
     view = provider.for_row(row)
     assert view.entries[0].entry_id == "038770"
     assert view.matches[0].path is None
-    assert view.matches[0].etymology == ("Orm", "ainlepi", "onlepi", "elpi")
+    assert view.matches[0].etymology == ("ainlepi", "onlepi", "elpi")
     assert view.matches[1].etymology == ()
 
 

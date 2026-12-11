@@ -19,6 +19,31 @@ if TYPE_CHECKING:
     from boslexicon.models.bt_entry import BTEntry, BTSense
 
 
+#: Source-language and work labels (folded) that open etymology items. They
+#: occur in many entries, so they say nothing about whether an etymology is
+#: the one a passage quotes and are ignored when counting passage words.
+ETYMOLOGY_LABELS = frozenset(
+    {
+        "icel",
+        "sax",
+        "lat",
+        "goth",
+        "orm",
+        "laym",
+        "ayenb",
+        "hml",
+        "ger",
+        "dan",
+        "swed",
+        "engl",
+    }
+)
+
+#: Fewest words (besides source labels) a passage may have for the etymology
+#: fallback to apply, and fewest of them the etymology must hold.
+MIN_PASSAGE_HITS = 2
+
+
 @dataclass(frozen=True)
 class SenseMatch:
     """
@@ -31,8 +56,9 @@ class SenseMatch:
         present: The query words, as given, that some sense holds.
         absent: The query words, as given, that no sense holds.
         etymology: The bracketed-passage words, as given, that the entry's
-            etymology holds. Set only when no sense holds a query word and
-            at least half of the passage words occur in the etymology;
+            etymology holds. Set only when no sense holds a query word, the
+            passage has at least two words that are not source labels, and
+            at least two of them and half of them occur in the etymology;
             otherwise empty.
 
     """
@@ -117,14 +143,19 @@ class SenseMatcher:
 
         Returns:
             The passage words found, or nothing when the entry has no
-            etymology or fewer than half of the words are found.
+            etymology, the passage has fewer than two words besides source
+            labels, or fewer than two (or than half) of them are found.
 
         """
-        if entry.etymology is None or not passage_words:
+        words = tuple(
+            word for word in passage_words if fold_text(word) not in ETYMOLOGY_LABELS
+        )
+        if entry.etymology is None or len(words) < MIN_PASSAGE_HITS:
             return ()
         runs = self._letter_runs(fold_text(entry.etymology.text))
-        hits = tuple(word for word in passage_words if fold_text(word) in runs)
-        return hits if hits and 2 * len(hits) >= len(passage_words) else ()
+        hits = tuple(word for word in words if fold_text(word) in runs)
+        enough = len(hits) >= MIN_PASSAGE_HITS and 2 * len(hits) >= len(words)
+        return hits if enough else ()
 
     def _walk(
         self, senses: Sequence[BTSense], prefix: tuple[int, ...]
