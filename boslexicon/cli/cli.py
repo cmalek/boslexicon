@@ -272,7 +272,19 @@ def link_entries(
     """
     Fill in the entry ids of FLAG's ledger rows that have none, from the
     cached entry pages. Never opens the network.
-    """
+
+    \f
+
+    Args:
+        ctx: The click context; its ``cache_dir`` names the page cache.
+        flag: The flag whose ledger rows to link.
+        state_dir: Where ``ledger.json`` and ``reconcile.lock`` live.
+
+    Side Effects:
+        Takes the reconcile lock, may rewrite ``ledger.json``, and prints
+        one summary line.
+
+    """  # noqa: D301 - click cuts the help at a real form feed, not at r"\f"
     backfill = EntryBackfill(
         BTEntryParser(), cache_dir=ctx.obj["cache_dir"], state_dir=state_dir
     )

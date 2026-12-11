@@ -280,6 +280,18 @@ class TestLinkEntriesCommand:
         assert seen == {"init": (cache_dir, state_dir), "flag": "UNCERTAIN"}
         assert lines == [summary]
 
+    def test_link_entries_help_shows_only_the_summary(self, runner):
+        """The docstring's Args section stays out of ``--help`` (after a form feed)."""
+        result = runner.invoke(cli, ["reconcile", "link-entries", "--help"])
+        assert result.exit_code == 0, result.output
+        description = result.output.split("\n\n")[1]
+        assert description == (
+            "  Fill in the entry ids of FLAG's ledger rows that have none, "
+            "from the cached\n  entry pages. Never opens the network."
+        )
+        assert "Args:" not in result.output
+        assert "ctx:" not in result.output
+
     def test_link_entries_has_no_data_file_option(self, runner, tmp_path):
         """The command never reads the data file, so it takes no such option."""
         help_result = runner.invoke(cli, ["reconcile", "link-entries", "--help"])
