@@ -12,3 +12,4 @@ repository root. A later yes is written there first.
    0002-resolve-flags-by-a-main-run-and-a-manual-fix-ledger
    0003-parse-bosworthtoller-entry-pages-into-a-typed-entry-model
    0004-review-edits-a-snippet-beside-the-parsed-site-entry
+   0005-read-bosworth-toller-abbreviations-and-the-language-of-cited-works
