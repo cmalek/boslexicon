@@ -413,3 +413,18 @@ def test_flag_outside_any_bracket_is_not_matched_against_the_etymology(tmp_path)
         entry_ids=("038770",),
     )
     assert provider.for_row(row).matches[0].etymology == ()
+
+
+#: Six fullwidth digits: ``str.isdigit`` accepts them, a file name must not.
+FULLWIDTH_ID = "\uff10\uff14\uff18\uff12\uff17\uff14"
+
+
+@pytest.mark.parametrize("bad", ["../048274", "48274", "04827a", FULLWIDTH_ID])
+def test_an_entry_id_that_is_not_six_ascii_digits_is_never_read(tmp_path, bad):
+    provider, _ = _provider(tmp_path)
+    # A real page sits where a path-escaping id would land.
+    shutil.copy(FIXTURES / "048274.html", tmp_path / "048274.html")
+    shutil.copy(FIXTURES / "048274.html", tmp_path / "cache" / "48274.html")
+    view = provider.for_row(_row((bad,)))
+    assert view.entries == ()
+    assert view.problem == PROBLEM_NOT_CACHED

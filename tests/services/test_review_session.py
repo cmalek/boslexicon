@@ -875,3 +875,21 @@ def test_a_failed_ledger_write_resets_the_window(
     assert nxt is not None
     assert nxt.failures[0].raw_line == other
     assert nxt.snippet != other
+
+
+def test_a_replaced_data_file_with_the_same_size_and_time_is_reread(
+    tmp_path: Path,
+) -> None:
+    a, b = _line("alpha", [700]), _line("beta", [700])
+    session = _session(tmp_path, [a, b], [_row(a, 700), _row(b, 700)])
+    assert session.remaining == 2
+    old = session.data_file.stat()
+    swapped = a.replace("lorem", "LOREM", 1)  # same length
+    replacement = tmp_path / "data.new"
+    replacement.write_text(f"{swapped}\n{b}\n", encoding="utf-8")
+    os.utime(replacement, ns=(old.st_atime_ns, old.st_mtime_ns))
+    replacement.replace(session.data_file)
+    assert session.data_file.stat().st_size == old.st_size
+    assert session.data_file.stat().st_mtime_ns == old.st_mtime_ns
+    # The alpha row's line is gone from the file, so it is not offered.
+    assert session.remaining == 1

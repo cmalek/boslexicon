@@ -279,8 +279,11 @@ def link_entries(
     try:
         with acquire(state_dir):
             total = backfill.unlinked(flag)
-            linked = backfill.run(flag)
+            result = backfill.run(flag)
     except LockHeld as exc:
         print_error(str(exc))
         sys.exit(1)
-    console.print(f"linked {linked} of {total} rows")
+    summary = f"linked {result.linked} of {total} rows"
+    if result.unreadable:
+        summary += f" ({result.unreadable} unreadable cached pages skipped)"
+    console.print(summary)

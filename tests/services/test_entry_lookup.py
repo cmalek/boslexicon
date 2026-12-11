@@ -127,3 +127,17 @@ def test_find_sends_the_query_with_acutes_and_accepts_the_key(tmp_path: Path) ->
     )
     assert _lookup(tmp_path, transport).find("fǣðme", key="faethm") == ["048274"]
     assert transport.calls[0] == ("POST", search_url(["fǽðme"], "headword"))
+
+
+def test_find_returns_every_matching_page_in_site_order(tmp_path: Path) -> None:
+    transport = _Transport([465, 48274], pages={"000465": _renamed_page("ge-hende")})
+    assert _lookup(tmp_path, transport).find("gehende") == ["000465", "048274"]
+
+
+def test_find_logs_a_page_that_does_not_parse(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    transport = _Transport([465, 48274], pages={"000465": b"<html></html>"})
+    with caplog.at_level("WARNING", logger="boslexicon.services.entry_lookup"):
+        assert _lookup(tmp_path, transport).find("gehende") == ["048274"]
+    assert "000465" in caplog.text

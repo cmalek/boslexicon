@@ -1,9 +1,11 @@
 """
 Plan the snippet windows the review screen shows around each flag.
 
-A window is a slice of a raw line around one or more flag offsets. Its
-bounds sit on spaces (or the line ends) and never cut an inline tag such as
-``<I>`` or ``</I>``. Each flag's bound scan is local to that flag (worst case
+A window is a slice of a raw line around one or more flag offsets. It
+starts just after a space and ends on one (or at the line ends), and never
+cuts an inline tag such as ``<I>`` or ``</I>``. A ``<`` or ``>`` more than
+:data:`MAX_TAG_CHARS` from a bound is literal text, not part of a tag the
+bound sits in. Each flag's bound scan is local to that flag (worst case
 O(n) in the line length when no space or tag is nearby), and the line is never
 rescanned per character.
 """
@@ -22,6 +24,9 @@ DEFAULT_HALF = 120
 HALF_STEP = 40
 #: The smallest half-width ``narrower`` will return.
 MIN_HALF = 20
+#: The longest inline tag a bound is moved out of; a ``<`` or ``>`` further
+#: away is a literal character and does not widen the window.
+MAX_TAG_CHARS = 80
 
 
 @dataclass(frozen=True)
@@ -42,6 +47,23 @@ class Window:
     end: int
     #: The flag offsets the window covers, in ascending order.
     offsets: tuple[int, ...]
+
+    def __post_init__(self) -> None:
+        """
+        Check the bounds and the offsets.
+
+        Raises:
+            ValueError: `start` is negative or after `end`, or the offsets
+                are not ascending and inside ``start:end``.
+
+        """
+        if not 0 <= self.start <= self.end:
+            msg = f"window bounds {self.start}:{self.end} are not ordered"
+            raise ValueError(msg)
+        inside = all(self.start <= o < self.end for o in self.offsets)
+        if not inside or list(self.offsets) != sorted(self.offsets):
+            msg = f"window offsets {self.offsets} not ascending in bounds"
+            raise ValueError(msg)
 
 
 class WindowPlanner:
@@ -64,7 +86,18 @@ class WindowPlanner:
 
         """
         #: Characters of context kept each side of a flag.
-        self.half = half
+        self._half = half
+
+    @property
+    def half(self) -> int:
+        """
+        Characters of context kept each side of a flag; read-only.
+
+        Returns:
+            The half-width.
+
+        """
+        return self._half
 
     def wider(self) -> WindowPlanner:
         """
@@ -95,6 +128,9 @@ class WindowPlanner:
             offsets: Where each flag starts in ``raw_line``.
             flag: The flag text, which each window must wholly contain.
 
+        Raises:
+            ValueError: An offset leaves no room for `flag` in the line.
+
         Returns:
             The windows in line order, with overlapping or touching windows
             merged and carrying all the offsets they cover.
@@ -102,6 +138,9 @@ class WindowPlanner:
         """
         windows: list[Window] = []
         for offset in sorted(set(offsets)):
+            if not 0 <= offset <= len(raw_line) - len(flag):
+                msg = f"flag offset {offset} is off a line of {len(raw_line)}"
+                raise ValueError(msg)
             start = self._start_bound(raw_line, offset - self.half)
             end = self._end_bound(raw_line, offset + len(flag) + self.half)
             if windows and start <= windows[-1].end:
@@ -116,28 +155,33 @@ class WindowPlanner:
     @staticmethod
     def _start_bound(raw_line: str, wanted: int) -> int:
         """
-        Move a start bound outward to a space, then out of any open tag.
+        Move a start bound outward past a space, then out of any open tag.
 
         Args:
             raw_line: The line being windowed.
             wanted: The unsnapped start index.
 
         Returns:
-            The snapped start index.
+            The snapped start index: just after the space, or the ``<`` of
+            a tag within :data:`MAX_TAG_CHARS` that the space sits inside.
 
         """
         if wanted <= 0:
             return 0
-        start = max(raw_line.rfind(" ", 0, wanted + 1), 0)
-        lt = raw_line.rfind("<", 0, start)
-        if lt > raw_line.rfind(">", 0, start):
+        space = raw_line.rfind(" ", 0, wanted + 1)
+        if space == -1:
+            return 0
+        floor = max(0, space - MAX_TAG_CHARS)
+        lt = raw_line.rfind("<", floor, space)
+        if lt != -1 and lt > raw_line.rfind(">", floor, space):
             return lt
-        return start
+        return space + 1
 
     @staticmethod
     def _end_bound(raw_line: str, wanted: int) -> int:
         """
-        Move an end bound outward to a space, then out of any open tag.
+        Move an end bound outward to a space, then out of any open tag
+        within :data:`MAX_TAG_CHARS`.
 
         Args:
             raw_line: The line being windowed.
@@ -152,9 +196,10 @@ class WindowPlanner:
             return length
         end = raw_line.find(" ", wanted)
         end = length if end == -1 else end
-        gt = raw_line.find(">", end)
+        ceiling = end + MAX_TAG_CHARS
+        gt = raw_line.find(">", end, ceiling)
         if gt != -1:
-            lt = raw_line.find("<", end)
+            lt = raw_line.find("<", end, ceiling)
             if lt == -1 or gt < lt:
                 return gt + 1
         return end

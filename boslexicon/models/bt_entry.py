@@ -7,9 +7,27 @@ labels stay verbatim strings, and nothing is normalized.
 
 from __future__ import annotations
 
+import re
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
+
+#: A site entry id as the cache and the ledger spell it: six ASCII digits.
+ENTRY_ID_PATTERN = re.compile(r"[0-9]{6}")
+
+
+def is_entry_id(text: str) -> bool:
+    """
+    Tell whether `text` is a six-digit entry id, safe to use as a file name.
+
+    Args:
+        text: A candidate id, such as a ledger row's entry id.
+
+    Returns:
+        ``True`` only for exactly six ASCII digits.
+
+    """
+    return ENTRY_ID_PATTERN.fullmatch(text) is not None
 
 
 class _Frozen(BaseModel):

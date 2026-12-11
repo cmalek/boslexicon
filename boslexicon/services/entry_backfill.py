@@ -11,6 +11,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from boslexicon.models.entry_backfill import BackfillResult
 from boslexicon.reconcile.fetch import (
     contains_all_words,
     fold_eth_thorn,
@@ -83,25 +84,31 @@ class EntryBackfill:
         """
         return len(self._pending(flag))
 
-    def run(self, flag: str) -> int:
+    def run(self, flag: str) -> BackfillResult:
         """
         Link every pending row of `flag` to the cached pages that match it.
+
+        The caller must hold the reconcile pid lock, as
+        :func:`~boslexicon.reconcile.ledger.set_entry_ids_many` takes none.
 
         Args:
             flag: The flag whose ledger rows to link.
 
         Side Effects:
-            Rewrites ``ledger.json`` once when any row gains ids. Reads
-            every cached page once, and only when a row is pending.
+            Rewrites ``ledger.json`` once when any row gains ids; a row
+            that already has ids keeps them, even when it shares its
+            instance with a pending row. Reads every cached page once, and
+            only when a row is pending.
 
         Returns:
-            The number of rows that gained ids.
+            How many rows gained ids, and how many cached pages could not
+            be read and were skipped.
 
         """
         pending = [row for row in self._pending(flag) if row.query_words]
         if not pending:
-            return 0
-        index = self._search_index()
+            return BackfillResult(linked=0)
+        index, unreadable = self._search_index()
         found: dict[Instance, list[str]] = {}
         for row in pending:
             words = tuple(to_acute(word) for word in row.query_words)
@@ -112,7 +119,8 @@ class EntryBackfill:
             )
             if ids:
                 found[row.instance] = ids
-        return set_entry_ids_many(self._state_dir, found)
+        linked = set_entry_ids_many(self._state_dir, found, only_empty=True)
+        return BackfillResult(linked=linked, unreadable=unreadable)
 
     def _pending(self, flag: str) -> list[Failure]:
         """
@@ -127,24 +135,30 @@ class EntryBackfill:
         """
         return [row for row in failures_for(self._state_dir, flag) if not row.entry_ids]
 
-    def _search_index(self) -> dict[str, str]:
+    def _search_index(self) -> tuple[dict[str, str], int]:
         """
         Each cached page's eth-thorn-folded ``search`` text, by entry id.
 
-        Pages that lack a ``search`` region are left out. Each page is
-        parsed once.
+        Pages that lack a ``search`` region are left out, and so are pages
+        that cannot be read as UTF-8. Each page is parsed once.
 
         Returns:
             A map from the six-digit id, the cache file's stem, to the
-            page's folded ``search`` text. Empty when the cache directory
-            does not exist.
+            page's folded ``search`` text, empty when the cache directory
+            does not exist; and how many pages could not be read.
 
         """
         index: dict[str, str] = {}
+        unreadable = 0
         if not self._cache_dir.is_dir():
-            return index
+            return index, unreadable
         for path in sorted(self._cache_dir.glob("*.html")):
-            regions = self._parser.regions(path.read_text(encoding="utf-8"))
+            try:
+                document = path.read_text(encoding="utf-8")
+            except (OSError, UnicodeDecodeError):
+                unreadable += 1
+                continue
+            regions = self._parser.regions(document)
             if regions is not None:
                 index[path.stem] = fold_eth_thorn(regions.search)
-        return index
+        return index, unreadable

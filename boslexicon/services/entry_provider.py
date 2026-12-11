@@ -11,6 +11,7 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
+from boslexicon.models.bt_entry import is_entry_id
 from boslexicon.models.entry_ranking import CLOSE_CALL_MARGIN, CLOSE_CALL_RANKS
 from boslexicon.reconcile.fetch import resolve_cache_dir
 from boslexicon.reconcile.ledger import set_entry_ids
@@ -158,7 +159,8 @@ class EntryProvider:
             one sense match and one score each and ``problem=None``. When
             no page is readable, no entries and a problem:
             ``"no entry recorded"`` for a row without ids,
-            ``"page not cached"`` when every page is missing, otherwise
+            ``"page not cached"`` when every page is missing (an id that
+            is not six ASCII digits counts as missing), otherwise
             ``"unreadable page"``.
 
         """
@@ -167,6 +169,8 @@ class EntryProvider:
         entries: list[BTEntry] = []
         unreadable = False
         for entry_id in failure.entry_ids:
+            if not is_entry_id(entry_id):
+                continue  # never join a malformed id into a cache path
             path = self._cache_dir / f"{entry_id}.html"
             if not path.is_file():
                 continue
@@ -202,7 +206,10 @@ class EntryProvider:
             instance.
 
         Raises:
-            OSError: The ledger could not be written after ids were found.
+            OSError: The ledger could not be read or written after ids
+                were found.
+            ValueError: ``ledger.json`` is not valid JSON.
+            KeyError: A ledger row lacks a required field.
 
         Returns:
             :meth:`for_row` of the updated row; ``"lookup failed"`` with

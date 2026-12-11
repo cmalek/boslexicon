@@ -477,6 +477,27 @@ def failures_for(directory: Path, flag: str) -> tuple[Failure, ...]:
     return tuple(row for row in _load_ledger(directory) if row.flag == flag)
 
 
+def _nth_index(text: str, needle: str, n: int) -> int | None:
+    """
+    Find the index of the `n`-th (0-based) non-overlapping copy of `needle`.
+
+    Args:
+        text: The text to search.
+        needle: The string to find.
+        n: How many earlier copies to pass over.
+
+    Returns:
+        The index, or ``None`` when `text` has fewer than ``n + 1`` copies.
+
+    """
+    at = -len(needle)
+    for _ in range(n + 1):
+        at = text.find(needle, at + len(needle))
+        if at == -1:
+            return None
+    return at
+
+
 def _splice_row(
     row: Failure, new_line: str, window: tuple[int, int], snippet: str, flag: str
 ) -> Failure | None:
@@ -495,15 +516,21 @@ def _splice_row(
         The row re-keyed to `new_line`, keeping its entry ids and, when
         it has none yet, taking its pre-edit instance as its origin. Or
         ``None`` when the row sat in the window and either is for `flag`
-        or has a flag string that is gone from `snippet`.
+        or has no copy of its flag string left in `snippet`: the row on
+        the k-th copy of its flag in the window moves to the k-th copy in
+        `snippet`, so two rows of one flag never share an offset.
 
     """
     start, end = window
     offset = row.offset
     if start <= offset < end:
-        if row.flag == flag or row.flag not in snippet:
+        if row.flag == flag:
             return None
-        offset = start + snippet.index(row.flag)
+        ordinal = row.raw_line[start:offset].count(row.flag)
+        at = _nth_index(snippet, row.flag, ordinal)
+        if at is None:
+            return None
+        offset = start + at
     elif offset >= end:
         offset += len(snippet) - (end - start)
     return replace(
@@ -609,9 +636,10 @@ def record_splice(  # noqa: PLR0913, PLR0917
         or after `end` shift by the change in length; both move onto
         `new_line` and keep their entry ids and origin, taking their
         pre-edit instance as origin when they had none. A row inside the
-        window is dropped when its flag is `flag`, and otherwise kept,
-        at its flag string's first index in `snippet`, only if that
-        string is still in `snippet`. Rewrites ``ledger.json`` when any
+        window is dropped when its flag is `flag`, and otherwise kept
+        only if `snippet` still has a copy of its flag string for it: the
+        row on the k-th copy in the window takes the k-th copy in
+        `snippet`. Rewrites ``ledger.json`` when any
         row changed. When ``run.json`` is ``running`` for `flag`, the
         origin of each dropped row that is in its start snapshot, and is
         not already a repair, joins `repairs`; that run is saved before
@@ -671,6 +699,9 @@ def set_entry_ids(
     """
     Record the entries a ledger row's instance was found on.
 
+    Takes no lock: the caller must hold the reconcile pid lock (``review``
+    holds it for the whole session).
+
     Args:
         directory: Where ``ledger.json`` lives.
         instance: The `(raw_line, offset)` of the row to update. When two
@@ -679,7 +710,12 @@ def set_entry_ids(
 
     Side Effects:
         Rewrites ``ledger.json`` atomically when a row matches. No other
-        row, and not ``run.json``, is touched.
+        row, and not ``run.json``, is touched. Nothing is written when no
+        row sits on `instance` (it may have been saved away meanwhile).
+
+    Raises:
+        json.JSONDecodeError: ``ledger.json`` is not valid JSON.
+        KeyError: A ledger row lacks a required field.
 
     """
     directory = Path(directory)
@@ -694,16 +730,29 @@ def set_entry_ids(
 
 
 def set_entry_ids_many(
-    directory: Path, entry_ids: Mapping[Instance, Sequence[str]]
+    directory: Path,
+    entry_ids: Mapping[Instance, Sequence[str]],
+    *,
+    only_empty: bool = False,
 ) -> int:
     """
     Record the entries of many ledger rows with one load and one save.
+
+    Takes no lock: the caller must hold the reconcile pid lock.
 
     Args:
         directory: Where ``ledger.json`` lives.
         entry_ids: For each `(raw_line, offset)` instance, the entry ids
             to store on every row sitting on it, as
             :func:`set_entry_ids` does for one.
+
+    Keyword Args:
+        only_empty: Leave a row that already has entry ids alone, even
+            when its instance is in `entry_ids`.
+
+    Raises:
+        json.JSONDecodeError: ``ledger.json`` is not valid JSON.
+        KeyError: A ledger row lacks a required field.
 
     Side Effects:
         Rewrites ``ledger.json`` atomically, once, when any row changes.
@@ -719,6 +768,8 @@ def set_entry_ids_many(
     changed = 0
     for row in ledger:
         ids = tuple(entry_ids[row.instance]) if row.instance in entry_ids else None
+        if only_empty and row.entry_ids:
+            ids = None
         if ids is not None and ids != row.entry_ids:
             row = replace(row, entry_ids=ids)  # noqa: PLW2901
             changed += 1

@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import time
 
+import pytest
+
 from boslexicon.services.review_window import Window, WindowPlanner
 
 _WORDS = "lorem ipsum dolor sit amet consectetur adipiscing elit sed do "
@@ -20,9 +22,9 @@ def test_single_flag_window_is_120_each_side_snapped_to_words() -> None:
     flag = "UNCERTAIN"
     raw = raw[:offset] + flag + raw[offset + len(flag) :]
     (window,) = WindowPlanner().plan(raw, [offset], flag)
-    assert window.start == 0 or raw[window.start] == " "
+    assert window.start == 0 or raw[window.start - 1] == " "
     assert window.end == len(raw) or raw[window.end] == " "
-    assert window.start <= offset - 120
+    assert window.start <= offset - 120 + 1
     assert window.end >= offset + len(flag) + 120
     assert window.start > offset - 120 - 20
     assert window.end < offset + len(flag) + 120 + 20
@@ -152,3 +154,49 @@ def test_longest_line_without_spaces_is_fast() -> None:
     assert time.perf_counter() - start < 1.0
     # No spaces: every bound snaps to a line end, so the windows merge.
     assert windows == [Window(0, len(raw), tuple(offsets))]
+
+
+def test_a_window_bound_on_a_space_starts_after_it() -> None:
+    flag = "UNCERTAIN"
+    raw = _line(1000)
+    raw = raw[:500] + flag + raw[509:]
+    (window,) = WindowPlanner().plan(raw, [500], flag)
+    assert raw[window.start] != " "
+    assert raw[window.start - 1] == " "
+
+
+def test_a_stray_less_than_sign_does_not_widen_the_window() -> None:
+    flag = "UNCERTAIN"
+    raw = "a < b " + _line(2000)
+    raw = raw[:1500] + flag + raw[1509:]
+    (window,) = WindowPlanner().plan(raw, [1500], flag)
+    assert window.start > 1500 - 120 - 20
+
+
+def test_a_stray_greater_than_sign_does_not_widen_the_window() -> None:
+    flag = "UNCERTAIN"
+    raw = _line(2000) + " a > b"
+    raw = raw[:300] + flag + raw[309:]
+    (window,) = WindowPlanner().plan(raw, [300], flag)
+    assert window.end < 300 + len(flag) + 120 + 20
+
+
+@pytest.mark.parametrize(
+    ("start", "end", "offsets"),
+    [(-1, 5, ()), (6, 5, ()), (0, 10, (10,)), (0, 10, (5, 3)), (2, 10, (1,))],
+)
+def test_a_window_rejects_bad_bounds_and_offsets(start, end, offsets) -> None:
+    with pytest.raises(ValueError, match="window"):
+        Window(start, end, offsets)
+
+
+@pytest.mark.parametrize("offset", [-1, 995])
+def test_plan_rejects_an_offset_off_the_line(offset) -> None:
+    with pytest.raises(ValueError, match="offset"):
+        WindowPlanner().plan(_line(1000), [offset], "UNCERTAIN")
+
+
+def test_the_half_width_cannot_be_reassigned() -> None:
+    planner = WindowPlanner()
+    with pytest.raises(AttributeError):
+        planner.half = 10  # type: ignore[misc]

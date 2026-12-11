@@ -802,6 +802,53 @@ class TestRecordSplice:
         assert row.offset == start + snippet.index(OTHER_FLAG)
         assert row.origin == survivor.instance
 
+    def test_two_rows_of_one_other_flag_in_a_window_keep_distinct_offsets(
+        self, tmp_path
+    ):
+        old_line = f"aa {FLAG} bb {OTHER_FLAG} cc {OTHER_FLAG} dd"
+        start, end = 0, old_line.index(" dd")
+        snippet = f"zz {OTHER_FLAG} yy {OTHER_FLAG} xx"
+        new_line = old_line[:start] + snippet + old_line[end:]
+        first_at = old_line.index(OTHER_FLAG)
+        second_at = old_line.index(OTHER_FLAG, first_at + 1)
+        rows = [
+            _splice_row(old_line, old_line.index(FLAG)),
+            _splice_row(old_line, first_at, flag=OTHER_FLAG),
+            _splice_row(old_line, second_at, flag=OTHER_FLAG),
+        ]
+        _save_ledger(tmp_path, rows)
+
+        assert record_splice(tmp_path, FLAG, old_line, new_line, start, end, snippet)
+
+        first, second = _load_ledger(tmp_path)
+        expected_first = snippet.index(OTHER_FLAG)
+        assert first.offset == expected_first
+        assert second.offset == snippet.index(OTHER_FLAG, expected_first + 1)
+        assert first.origin == Instance(old_line, first_at)
+        assert second.origin == Instance(old_line, second_at)
+
+    def test_a_second_other_flag_row_without_a_copy_left_is_dropped(self, tmp_path):
+        old_line = f"aa {FLAG} bb {OTHER_FLAG} cc {OTHER_FLAG} dd"
+        start, end = 0, old_line.index(" dd")
+        snippet = f"zz {OTHER_FLAG} yy"
+        new_line = old_line[:start] + snippet + old_line[end:]
+        first_at = old_line.index(OTHER_FLAG)
+        second_at = old_line.index(OTHER_FLAG, first_at + 1)
+        rows = [
+            _splice_row(old_line, first_at, flag=OTHER_FLAG),
+            _splice_row(old_line, second_at, flag=OTHER_FLAG),
+        ]
+        _save_ledger(tmp_path, rows)
+
+        dropped = record_splice(
+            tmp_path, FLAG, old_line, new_line, start, end, snippet
+        )
+
+        assert dropped == 1
+        (row,) = _load_ledger(tmp_path)
+        assert row.offset == snippet.index(OTHER_FLAG)
+        assert row.origin == Instance(old_line, first_at)
+
     def test_rows_before_the_window_keep_their_offset(self, tmp_path):
         old_line = f"{FLAG} head tail {FLAG} end"
         start = old_line.index(" tail")

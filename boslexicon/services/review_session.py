@@ -101,30 +101,38 @@ def line_number(data_file: Path, raw_line: str) -> int | None:
     return _LineIndex(data_file).number(raw_line)
 
 
-def _signature(path: Path) -> tuple[int, int] | None:
+#: A file's stat fingerprint: modification time (ns), size, inode.
+Signature = tuple[int, int, int]
+
+
+def _signature(path: Path) -> Signature | None:
     """
     Take a cheap fingerprint of a file without reading it.
+
+    The inode is part of it, so a file replaced by an atomic rename is
+    noticed even when its size and modification time match the old one.
 
     Args:
         path: The file to stat.
 
     Returns:
-        The modification time in nanoseconds and the size in bytes, or
-        ``None`` when the file does not exist.
+        The modification time in nanoseconds, the size in bytes and the
+        inode number, or ``None`` when the file does not exist.
 
     """
     try:
         stat = path.stat()
     except FileNotFoundError:
         return None
-    return (stat.st_mtime_ns, stat.st_size)
+    return (stat.st_mtime_ns, stat.st_size, stat.st_ino)
 
 
 class _LineIndex:
     """
     Map each line of a data file to where it first occurs and how often.
 
-    The file is read once per stat signature (modification time and size);
+    The file is read once per stat signature (modification time, size and
+    inode);
     a rewritten file is read again on the next lookup.
 
     Args:
@@ -143,7 +151,7 @@ class _LineIndex:
         #: The dictionary text file to index.
         self._data_file = data_file
         #: The signature the index was built from.
-        self._signature: tuple[int, int] | None = None
+        self._signature: Signature | None = None
         #: Line text to its first 1-based index and its occurrence count.
         self._lines: dict[str, tuple[int, int]] = {}
         #: Whether the index has been built at least once.
@@ -247,7 +255,7 @@ class _LedgerRows:
         #: The flag whose rows to serve.
         self._flag = flag
         #: The signature of the ledger the rows were loaded from.
-        self._signature: tuple[int, int] | None = None
+        self._signature: Signature | None = None
         #: The rows loaded, in ledger order.
         self._rows: tuple[Failure, ...] = ()
         #: Whether the rows have been loaded at least once.
@@ -352,7 +360,7 @@ class ReviewSession:
     unskipped row of the line, and :meth:`back` restores them together.
 
     The ledger rows and a line index of the data file are cached, each keyed
-    by the file's stat signature (modification time and size). Every access
+    by the file's stat signature (modification time, size and inode). Every access
     does one cheap ``stat`` per file and re-reads only a file whose signature
     changed, so edits made elsewhere, including by the save path, show up.
 

@@ -12,8 +12,10 @@ It never opens a connection itself: HTTP goes through the injected
 
 from __future__ import annotations
 
+import logging
 from typing import TYPE_CHECKING
 
+from boslexicon.models.bt_entry import is_entry_id
 from boslexicon.reconcile.fetch import FetchError, Sleep, Transport, fetch_entries
 from boslexicon.reconcile.query import to_acute
 from boslexicon.services.bt_parser import BTEntryParser, BTParseError
@@ -21,6 +23,9 @@ from boslexicon.services.folding import fold_headword_ascii
 
 if TYPE_CHECKING:
     from pathlib import Path
+
+#: Where :meth:`EntryLookup.find` reports the pages it had to skip.
+logger = logging.getLogger(__name__)
 
 
 def _folded_headword(result: dict) -> str:
@@ -122,7 +127,8 @@ class EntryLookup:
         Returns:
             The six-digit ids, in the order the site listed the pages.
             Empty when no page's headword folds equal to either. A
-            page that does not parse is skipped.
+            page that does not parse, or whose URL does not end in a
+            six-digit id, is skipped with a warning on :data:`logger`.
 
         """
         wanted = {fold_headword_ascii(headword_token)}
@@ -146,9 +152,13 @@ class EntryLookup:
         ids: list[str] = []
         for page in pages:
             entry_id = page.url.rsplit("/", 1)[-1]
+            if not is_entry_id(entry_id):
+                logger.warning("skipped %s: not an entry page URL", page.url)
+                continue
             try:
                 entry = self._parser.parse(page.document, entry_id)
-            except BTParseError:
+            except BTParseError as exc:
+                logger.warning("skipped entry %s: %s", entry_id, exc)
                 continue
             if fold_headword_ascii(entry.headword) in wanted:
                 ids.append(entry_id)

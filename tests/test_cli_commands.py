@@ -8,8 +8,11 @@ import importlib
 import json
 import os
 
+import pytest
+
 from boslexicon.cli.cli import cli
 from boslexicon.cli.review_app.app import ReviewApp
+from boslexicon.models.entry_backfill import BackfillResult
 from boslexicon.reconcile.lock import LOCK_FILENAME, acquire
 
 
@@ -225,7 +228,7 @@ class TestLinkEntriesCommand:
     """``reconcile link-entries`` runs the backfill under the pid lock."""
 
     @staticmethod
-    def _stub_backfill(cli_module, monkeypatch, seen):
+    def _stub_backfill(cli_module, monkeypatch, seen, unreadable=0):
         class _Backfill:
             def __init__(self, _parser, *, cache_dir, state_dir):
                 seen["init"] = (cache_dir, state_dir)
@@ -235,18 +238,27 @@ class TestLinkEntriesCommand:
 
             def run(self, flag):
                 seen["flag"] = flag
-                return 3
+                return BackfillResult(linked=3, unreadable=unreadable)
 
         monkeypatch.setattr(cli_module, "EntryBackfill", _Backfill)
 
-    def test_link_entries_prints_the_summary_line(self, runner, tmp_path, monkeypatch):
+    @pytest.mark.parametrize(
+        ("unreadable", "summary"),
+        [
+            (0, "linked 3 of 5 rows"),
+            (2, "linked 3 of 5 rows (2 unreadable cached pages skipped)"),
+        ],
+    )
+    def test_link_entries_prints_the_summary_line(
+        self, runner, tmp_path, monkeypatch, unreadable, summary
+    ):
         """The service gets the cache and state dirs; one summary line prints."""
         cli_module = importlib.import_module("boslexicon.cli.cli")
         state_dir = tmp_path / "state"
         cache_dir = tmp_path / "cache"
         seen: dict[str, object] = {}
         lines: list[str] = []
-        self._stub_backfill(cli_module, monkeypatch, seen)
+        self._stub_backfill(cli_module, monkeypatch, seen, unreadable)
         monkeypatch.setattr(
             cli_module.console, "print", lambda text, *_a, **_k: lines.append(str(text))
         )
@@ -266,7 +278,7 @@ class TestLinkEntriesCommand:
 
         assert result.exit_code == 0, result.output
         assert seen == {"init": (cache_dir, state_dir), "flag": "UNCERTAIN"}
-        assert lines == ["linked 3 of 5 rows"]
+        assert lines == [summary]
 
     def test_link_entries_has_no_data_file_option(self, runner, tmp_path):
         """The command never reads the data file, so it takes no such option."""
