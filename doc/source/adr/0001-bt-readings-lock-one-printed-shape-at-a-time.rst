@@ -94,7 +94,7 @@ An **optional letter** is a letter in parentheses inside any form. Both spelling
 
 **Bosworth's doubt** is a ``?`` or ``(?)`` Bosworth printed. It stays, and it is not a needs-review mark. A ``(?)`` after a headword is doubt on that headword, and the headword is still stored.
 
-**Diphthong macron.** Bosworth and Toller put the macron on the second vowel of a long diphthong. On import the stored spelling puts it on the first vowel. Provisional: confirm against the first extraction.
+**Diphthong macron.** Bosworth and Toller put the macron on the second vowel of a long diphthong. ``data/oe_bt.txt`` keeps that spelling. The parsed bosworthtoller.com entry model puts the macron on the first vowel (ADR 0003 section 4); folded comparisons make the two agree.
 
 **Insignificant macron.** A macron on an affix that does not distinguish a different word. The affixes named so far are ``a-``/``ā-``, ``an-``/``ān-``, ``for-``/``fōr-``, ``fore-``/``fōre-``, and ``-lic``/``-līc``. Provisional: each affix still needs research, and there are probably more.
 

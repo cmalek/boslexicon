@@ -3,7 +3,7 @@ Parse bosworthtoller.com entry pages into a typed entry model
 
 ``resolve`` reads three regions out of each fetched entry page with ad hoc code in ``fetch.py``. ``review`` needs the same page as something a person can read. A later export command needs the whole entry as data. This ADR locks one parser and one model for the page, so the site's HTML is understood in exactly one place.
 
-bosworthtoller.com remains the authority for the printed text. The parser records what the page says. It does not correct, normalize, or merge it.
+bosworthtoller.com remains the authority for the printed text. The parser records what the page says. It does not correct or merge it. The one normalization it applies is the Old English spelling in section 4.
 
 **Status:** accepted
 
@@ -60,11 +60,11 @@ The markup is not uniform, and the parser accepts each variant below. The counts
 
 The site prints an acute where the file prints a macron, and marks a long diphthong on its second vowel (``eá``). The parser spells the Old English fields with macrons, through ``OEOrthography`` in ``boslexicon.services.oe_orthography``. An acute becomes a macron, and a diphthong takes the macron on its first vowel: ``eá``, ``ió``, ``eó`` and ``ié`` become ``ēa``, ``īo``, ``ēo`` and ``īe``. The raw page stays in the cache.
 
-The converted fields are the headword, the grammar line outside its square brackets and its variants, the derived forms, the headwords of linked and similar entries, the ``citation``, ``linked`` and ``grammar`` runs, and the plain runs of an example whose original is tagged ``oen`` or carries no tag (the site omits the tag on some Old English quotations; a few poem abbreviations such as ``Gú.`` and Middle English quotes are converted wrongly, an accepted cost). The etymology, English definitions, translations, reference strings, the information box and the page's own ``regions`` keep the site's spelling. ``OEOrthography`` documents the list.
+The converted fields are the headword, the grammar line outside its square brackets and its variants, the derived forms, the headwords of linked and similar entries, the ``citation``, ``linked`` and ``grammar`` runs, and the plain runs of an example whose original is tagged ``oen`` or carries no tag (the site omits the tag on some Old English quotations; a few poem abbreviations such as ``Gú.`` and Middle English quotes are converted wrongly, an accepted cost). The etymology, English definitions, translations, reference strings, the information box and the page's own ``regions`` keep the site's spelling. The ``boslexicon.models.bt_entry`` module docstring documents the list.
 
 ``data/oe_bt.txt`` is a third spelling: it marks a diphthong on its second vowel (``heāfod``), so its macrons differ from the model's (``hēafod``). Nothing compares the two raw. Every comparison goes through the folds in ``boslexicon.services.folding``, which strip marks, so ``heāfod``, ``hēafod`` and ``heáfod`` agree. The search query sent to the site is built from the file's text by ``to_acute``, which puts each acute where the file's macron stands; that already gives the site's ``eá``.
 
-Whitespace inside a text node is collapsed to single spaces, and the text of an element is joined in document order. No other change is made to a string.
+Whitespace inside a text node is collapsed to single spaces, and the text of an element is joined in document order. No other change is made to a string, apart from the Old English spelling in section 4.
 
 An element the parser does not know is not dropped silently. The parser keeps its text as plain inline text and records its tag and class in a ``warnings`` list on the entry, so a new site feature shows up in a test run.
 

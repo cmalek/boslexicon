@@ -144,6 +144,11 @@ class TestToAcute:
     def test_a_site_diphthong_spelling_is_unchanged(self):
         assert to_acute("heáfod") == "heáfod"
 
+
+
+class TestSelectField:
+    """``examples`` unless a ``<B>`` sits between the nearest ``:--`` and the flag."""
+
     def test_no_bold_between_colon_dash_and_flag_is_examples(self):
         line = "foo :-- bar UNCERTAIN baz"
         assert select_field(line, line.index("UNCERTAIN")) == "examples"
