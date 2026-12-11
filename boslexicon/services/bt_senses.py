@@ -10,6 +10,7 @@ from lxml import etree, html
 
 from ..models.bt_entry import BTExample, BTInline, BTSense
 from .bt_markup import (
+    BODY_WRAPPER,
     EMBEDDED,
     ICON_TAGS,
     IGNORED_CLASSES,
@@ -68,7 +69,7 @@ class SenseReader:
         sense = has_class("btd--entry-sense")
         top = body.xpath(f".//section[{sense}][not(ancestor::section[{sense}])]")
         senses = self._senses(top)
-        wrapper = body.xpath("./div")
+        wrapper = body.xpath(BODY_WRAPPER)
         leading = self._entry_level(wrapper[0]) if wrapper else None
         if leading is not None:
             senses.insert(0, leading)

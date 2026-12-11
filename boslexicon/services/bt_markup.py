@@ -166,3 +166,8 @@ ICON_TAGS: frozenset[str] = frozenset({"svg", "path"})
 
 #: Characters that make a loose text run a mere separator between items.
 SEPARATORS = frozenset(":;,. ")
+
+#: XPath, relative to ``section.btd--entry-body``, of the unclassed wrapper
+#: ``div`` that holds the senses. A page whose body is only a linked-entries
+#: list (such as 000136) has no wrapper, only the two-column area.
+BODY_WRAPPER = "./div[not(@class)]"

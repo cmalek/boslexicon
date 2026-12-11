@@ -18,6 +18,7 @@ from ..models.bt_entry import (
     BTWordCategory,
 )
 from .bt_markup import (
+    BODY_WRAPPER,
     BTParseError,
     class_tokens,
     collapsed_text,
@@ -345,7 +346,7 @@ class MetadataReader:
             The collapsed text, or ``None`` when blank.
 
         """
-        wrapper = body.xpath("./div")
+        wrapper = body.xpath(BODY_WRAPPER)
         if not wrapper or not len(wrapper[0]):
             return None
         first = wrapper[0][0]

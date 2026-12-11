@@ -133,10 +133,14 @@ def test_no_body_words_are_lost() -> None:
     lost: dict[str, Counter[str]] = {}
     for stem, doc in _pages():
         entry = BTEntryParser().parse(doc, stem)
-        wrapper = lxml.html.fromstring(doc).xpath(
+        wrappers = lxml.html.fromstring(doc).xpath(
             "//section[contains(@class,'btd--entry-body')]/div[not(@class)]"
-        )[0]
-        words = Counter(w for t in wrapper.xpath(f".//text(){skip}") for w in t.split())
+        )
+        if not wrappers:  # linked-entries-only body (such as 000136)
+            assert entry.senses == [], stem
+            continue
+        texts = wrappers[0].xpath(f".//text(){skip}")
+        words = Counter(w for t in texts for w in t.split())
         missing = words - _model_words(entry)
         missing = Counter(
             {w: n for w, n in missing.items() if any(c.isalnum() for c in w)}

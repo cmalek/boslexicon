@@ -276,6 +276,18 @@ def test_similar_entries_051655() -> None:
     assert entry.linked == []
 
 
+def test_linked_only_body_has_no_senses_and_no_warnings() -> None:
+    entry = parse("linked_only")
+    assert entry.similar == [
+        BTEntryRef(entry_id="057770", headword="scip-ác"),
+        BTEntryRef(entry_id="001171", headword="ag-"),
+    ]
+    assert entry.linked == []
+    assert entry.senses == []
+    assert entry.preface is None
+    assert entry.warnings == []
+
+
 def test_links_information_navigation_000465() -> None:
     entry = parse("000465")
     assert [link.name for link in entry.dictionary_links] == [
