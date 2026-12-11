@@ -18,7 +18,6 @@ from ..reconcile.resolve import (
     default_state_dir,
     run_resolve,
 )
-from ..services.bt_parser import BTEntryParser
 from ..services.entry_backfill import EntryBackfill
 from ..services.lexicon_resources import LexiconResources
 from ..settings import Settings
@@ -331,6 +330,7 @@ def review(
             cache_dir=ctx.obj["cache_dir"],
             wait_seconds=ctx.obj["wait_seconds"],
             user_agent=ctx.obj["user_agent"],
+            parser=LexiconResources(ctx.obj["settings"]).entry_parser(),
         )
     except LockHeld as exc:
         print_error(str(exc))
@@ -368,8 +368,9 @@ def link_entries(
         one summary line.
 
     """  # noqa: D301 - click cuts the help at a real form feed, not at r"\f"
+    parser = LexiconResources(ctx.obj["settings"]).entry_parser()
     backfill = EntryBackfill(
-        BTEntryParser(), cache_dir=ctx.obj["cache_dir"], state_dir=state_dir
+        parser, cache_dir=ctx.obj["cache_dir"], state_dir=state_dir
     )
     try:
         with acquire(state_dir):

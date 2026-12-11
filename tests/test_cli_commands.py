@@ -14,6 +14,7 @@ from boslexicon.cli.cli import cli
 from boslexicon.cli.review_app.app import ReviewApp
 from boslexicon.models.entry_backfill import BackfillResult
 from boslexicon.reconcile.lock import LOCK_FILENAME, acquire
+from boslexicon.services.bt_parser import BTEntryParser
 
 
 class TestCLIVersion:
@@ -166,6 +167,7 @@ class TestReviewCommand:
         )
 
         assert result.exit_code == 0, result.output
+        parser = seen.pop("parser")
         assert seen == {
             "flag": "UNCERTAIN",
             "data_file": data_file,
@@ -174,6 +176,9 @@ class TestReviewCommand:
             "wait_seconds": 2.5,
             "user_agent": "test-agent",
         }
+        # The parser carries the abbreviation services from the settings.
+        assert isinstance(parser, BTEntryParser)
+        assert parser._untagged is not None
 
     def test_review_help_no_longer_claims_it_never_fetches(self, runner):
         """The help says a lookup happens only on F5."""
@@ -230,8 +235,9 @@ class TestLinkEntriesCommand:
     @staticmethod
     def _stub_backfill(cli_module, monkeypatch, seen, unreadable=0):
         class _Backfill:
-            def __init__(self, _parser, *, cache_dir, state_dir):
+            def __init__(self, parser, *, cache_dir, state_dir):
                 seen["init"] = (cache_dir, state_dir)
+                seen["untagged_rule"] = parser._untagged is not None
 
             def unlinked(self, _flag):
                 return 5
@@ -277,7 +283,11 @@ class TestLinkEntriesCommand:
         )
 
         assert result.exit_code == 0, result.output
-        assert seen == {"init": (cache_dir, state_dir), "flag": "UNCERTAIN"}
+        assert seen == {
+            "init": (cache_dir, state_dir),
+            "untagged_rule": True,
+            "flag": "UNCERTAIN",
+        }
         assert lines == [summary]
 
     def test_link_entries_help_shows_only_the_summary(self, runner):

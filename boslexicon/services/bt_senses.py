@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING
 from lxml import etree, html
 
 from ..models.bt_entry import BTExample, BTInline, BTSense
+from ..models.untagged_example import UntaggedTreatment
 from .bt_markup import (
     BODY_WRAPPER,
     EMBEDDED,
@@ -29,6 +30,8 @@ from .oe_orthography import OEOrthography
 if TYPE_CHECKING:
     from collections.abc import Callable
 
+    from .untagged_examples import UntaggedExampleRule
+
 
 class SenseReader:
     """
@@ -42,18 +45,28 @@ class SenseReader:
     ``citation`` runs (the site marks the Old English word with them),
     ``linked`` boxes (headwords), ``grammar`` boxes outside their square
     brackets, and every ``plain`` run of an example whose original is tagged
-    ``oen`` or has no language tag. The site omits the tag on some Old English
-    quotations, so an untagged example is read as Old English; the accepted
-    cost is a few wrong conversions (a poem abbreviation such as ``Gú.``
-    becomes ``Gū.``, a Middle English quote has its acutes changed). Not
-    converted: ``equivalent`` and ``cognate`` runs, ``etymology`` and
-    ``reference`` boxes, translations, citations' bibliographic strings,
-    labels, and plain definition text (English prose that quotes Old English
-    words, which the parser cannot tell apart).
+    ``oen``. The site omits the tag on some Old English quotations, so an
+    example with no language tag is read as Old English too, unless the
+    untagged-example rule (when given) finds that it is not: a
+    foreign-language label in its text, or an attribution to a work whose
+    texts are not Old English, leaves its plain runs as the page has them; a
+    label only inside square brackets leaves just the bracketed text; and
+    when it is converted, the abbreviations of its attributions (``Gú.`` in
+    ``Gú. 275``) keep their spelling. Without the rule every untagged example
+    is converted, at the cost of a few wrong conversions (see
+    ``doc/source/adr/0005-*.rst``). Not converted: ``equivalent`` and
+    ``cognate`` runs, ``etymology`` and ``reference`` boxes, translations,
+    citations' bibliographic strings, labels, and plain definition text
+    (English prose that quotes Old English words, which the parser cannot
+    tell apart).
 
     Args:
         warnings: The page's warnings list, shared with the other readers.
         orthography: Spells Old English text with macrons.
+
+    Keyword Args:
+        untagged: Decides whether an untagged example is Old English; when
+            ``None`` every untagged example is.
 
     """
 
@@ -62,24 +75,33 @@ class SenseReader:
 
     #: Language tags of examples whose original is read as Old English: ``oen``,
     #: and ``None`` because the site omits the tag on some Old English
-    #: quotations.
+    #: quotations (subject to the untagged-example rule).
     _OE_EXAMPLE_LANGS = frozenset({None, "oen"})
 
     def __init__(
-        self, warnings: list[str], orthography: OEOrthography | None = None
+        self,
+        warnings: list[str],
+        orthography: OEOrthography | None = None,
+        *,
+        untagged: UntaggedExampleRule | None = None,
     ) -> None:
         """
-        Hold the page's warnings list.
+        Hold the page's warnings list and collaborators.
 
         Args:
             warnings: The list to append unrecognised elements to.
             orthography: The macron converter; a default one when ``None``.
+
+        Keyword Args:
+            untagged: The untagged-example rule, or ``None``.
 
         """
         #: Unrecognised elements, as ``tag.class``.
         self._warnings = warnings
         #: Converts Old English text from acutes to macrons.
         self._oe = orthography or OEOrthography()
+        #: Decides whether an untagged example is Old English.
+        self._untagged = untagged
 
     def read(self, body: html.HtmlElement) -> list[BTSense]:
         """
@@ -367,7 +389,9 @@ class SenseReader:
             else:
                 self._add_node(original, child)
             self._add_text(original, child.tail, drop_separators=True)
-        if lang in self._OE_EXAMPLE_LANGS:
+        if lang is None:
+            original = self._untagged_in_macrons(original)
+        elif lang in self._OE_EXAMPLE_LANGS:
             original = self._in_macrons(original)
         return BTExample(
             original=original,
@@ -395,6 +419,39 @@ class SenseReader:
             else i
             for i in inlines
         ]
+
+    def _untagged_in_macrons(self, inlines: list[BTInline]) -> list[BTInline]:
+        """
+        Spell the plain runs of an untagged example as the rule decides.
+
+        Args:
+            inlines: The runs of an example with no language tag.
+
+        Returns:
+            The runs: all plain runs converted when there is no rule;
+            otherwise unchanged, converted outside square brackets, or
+            converted except for the abbreviations of their attributions,
+            as the rule decides for the example's plain text.
+
+        """
+        if self._untagged is None:
+            return self._in_macrons(inlines)
+        plain = " ".join(i.text for i in inlines if i.kind == "plain")
+        treatment = self._untagged.decide(plain).treatment
+        if treatment is UntaggedTreatment.KEEP:
+            return inlines
+        out = []
+        for inline in inlines:
+            if inline.kind != "plain":
+                out.append(inline)
+                continue
+            if treatment is UntaggedTreatment.OUTSIDE_BRACKETS:
+                text = self._oe.to_macrons_outside_brackets(inline.text)
+            else:
+                spans = self._untagged.protected_spans(inline.text)
+                text = self._oe.to_macrons_except(inline.text, spans)
+            out.append(inline.model_copy(update={"text": text}))
+        return out
 
     def _runs(
         self, sense: html.HtmlElement
@@ -462,7 +519,7 @@ class SenseReader:
             inline: list[BTInline] = []
             self._add_text(inline, text, drop_separators=True)
             if inline:
-                out.append(BTExample(original=self._in_macrons(inline)))
+                out.append(BTExample(original=self._untagged_in_macrons(inline)))
 
         loose(listing.text)
         for child in listing:
@@ -474,7 +531,7 @@ class SenseReader:
                 node: list[BTInline] = []
                 self._add_node(node, child)
                 if node:
-                    out.append(BTExample(original=self._in_macrons(node)))
+                    out.append(BTExample(original=self._untagged_in_macrons(node)))
             loose(child.tail)
         return out
 

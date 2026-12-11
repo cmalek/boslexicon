@@ -157,6 +157,22 @@ class TestFindAttribution:
         assert found is not None
         assert found.heading == "L. Eth. i-ix."
 
+    def test_overlapping_matches_keep_the_longer(self, tmp_path: Path) -> None:
+        # "Lchdm." is followed by the roman "iii." and "Lchdm. iii." by
+        # "162": the two spans end at different tokens but overlap.
+        records = [
+            {"heading": "Lchdm.", "spellings": ["Lchdm."], "text": "Leechdoms."},
+            {
+                "heading": "Lchdm. iii.",
+                "spellings": ["Lchdm. iii."],
+                "text": "v. Lchdm.",
+            },
+        ]
+        path = tmp_path / "abbreviations.json"
+        path.write_text(json.dumps(records), encoding="utf-8")
+        found = AbbreviationIndex(path).find_attributions("spræc. Lchdm. iii. 162, 1.")
+        assert [(m.start, m.end) for m in found] == [(7, 18)]
+
     def test_dotless_abbreviation_before_number(self, index: AbbreviationIndex) -> None:
         found = index.find_attribution("Gūðlāc his mōd gerehte, Gú 66.")
         assert found is not None
@@ -203,6 +219,13 @@ class TestFindLanguageLabel:
 
     def test_label_without_spaces(self, index: AbbreviationIndex) -> None:
         assert index.find_language_label("gi-fáhan O.H.Ger. x") == "O. H. Ger."
+
+    def test_every_label_with_its_span(self, index: AbbreviationIndex) -> None:
+        text = "(Goth, ga-fáhan: O. Sax. gi-fáhan.)"
+        assert index.find_language_labels(text) == [
+            ("Goth.", 1, 5),
+            ("O. Sax.", 17, 23),  # a final dot is optional, so not spanned
+        ]
 
     def test_named_constant_labels(self, index: AbbreviationIndex) -> None:
         assert index.find_language_label("cf. Lat. caput") == "Lat."

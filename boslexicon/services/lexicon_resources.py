@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from .abbreviation_index import AbbreviationIndex
+from .bt_parser import BTEntryParser
 from .source_language import SourceLanguageClassifier
 
 if TYPE_CHECKING:
@@ -102,3 +103,17 @@ class LexiconResources:
 
         """
         return SourceLanguageClassifier(self.abbreviations, self.languages_file)
+
+    def entry_parser(self) -> BTEntryParser:
+        """
+        Build an entry parser that uses the abbreviation services.
+
+        Returns:
+            A parser that converts an untagged example only when nothing in
+            its text marks it as not Old English.
+
+        """
+        return BTEntryParser(
+            abbreviations=self.abbreviations,
+            source_languages=self.source_languages,
+        )

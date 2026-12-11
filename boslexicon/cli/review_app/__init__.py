@@ -24,6 +24,7 @@ def run_review(  # noqa: PLR0913
     cache_dir: str | Path,
     wait_seconds: float,
     user_agent: str,
+    parser: BTEntryParser | None = None,
 ) -> None:
     """
     Assemble the review collaborators and run the screen for `flag`.
@@ -38,6 +39,8 @@ def run_review(  # noqa: PLR0913
         cache_dir: The entry-page cache directory.
         wait_seconds: Seconds to sleep after every ``F5`` request.
         user_agent: Sent as the ``User-Agent`` header on every request.
+        parser: Parses entry pages; a parser without the abbreviation
+            services when ``None``.
 
     Side Effects:
         Acquires `state_dir`'s pid lock for the duration of the call.
@@ -48,7 +51,7 @@ def run_review(  # noqa: PLR0913
         LockHeld: ``resolve`` or another ``review`` holds the lock.
 
     """
-    parser = BTEntryParser()
+    parser = parser or BTEntryParser()
     lookup = EntryLookup(
         parser,
         cache_dir=cache_dir,

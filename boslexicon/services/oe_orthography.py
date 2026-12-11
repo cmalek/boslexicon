@@ -111,6 +111,29 @@ class OEOrthography:
             for part, bracketed in self._segments(text)
         )
 
+    def to_macrons_except(self, text: str, spans: list[tuple[int, int]]) -> str:
+        """
+        Convert `text` except for the given spans.
+
+        Args:
+            text: Old English text in NFC, such as a run of an example.
+            spans: ``(start, end)`` offsets into `text` to keep as they are,
+                in order and not overlapping.
+
+        Returns:
+            The text with every part outside `spans` converted by
+            :meth:`to_macrons` and the spans composed to NFC.
+
+        """
+        parts: list[str] = []
+        cursor = 0
+        for start, end in spans:
+            parts.append(self.to_macrons(text[cursor:start]))
+            parts.append(unicodedata.normalize("NFC", text[start:end]))
+            cursor = end
+        parts.append(self.to_macrons(text[cursor:]))
+        return "".join(parts)
+
     @staticmethod
     def _segments(text: str) -> list[tuple[str, bool]]:
         """

@@ -10,6 +10,8 @@ for the regions ``resolve`` compares.
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 from lxml import etree, html
 
 from ..models.bt_entry import BTEntry, BTRegions
@@ -18,6 +20,11 @@ from .bt_metadata import MetadataReader
 from .bt_regions import MissingRegionError, RegionReader
 from .bt_senses import SenseReader
 from .oe_orthography import OEOrthography
+from .untagged_examples import UntaggedExampleRule
+
+if TYPE_CHECKING:
+    from .abbreviation_index import AbbreviationIndex
+    from .source_language import SourceLanguageClassifier
 
 __all__ = [
     "IGNORED_CLASSES",
@@ -35,6 +42,13 @@ class BTEntryParser:
     Stateless and free of I/O: each call takes page text and builds its own
     per-page readers, so one instance can be shared.
 
+    Keyword Args:
+        abbreviations: Bosworth-Toller's abbreviations list.
+        source_languages: The language of the works it cites. With both,
+            an example without a language tag is converted to macrons only
+            when nothing in its text marks it as not Old English; without
+            them every untagged example is converted.
+
     """
 
     #: Reads the regions ``resolve`` compares. Stateless, so shared.
@@ -42,6 +56,27 @@ class BTEntryParser:
 
     #: Spells Old English text with macrons. Stateless, so shared.
     _orthography = OEOrthography()
+
+    def __init__(
+        self,
+        *,
+        abbreviations: AbbreviationIndex | None = None,
+        source_languages: SourceLanguageClassifier | None = None,
+    ) -> None:
+        """
+        Build the untagged-example rule when both services are given.
+
+        Keyword Args:
+            abbreviations: The abbreviations list, or ``None``.
+            source_languages: The source-language classifier, or ``None``.
+
+        """
+        #: Decides whether an untagged example is Old English, or ``None``.
+        self._untagged = (
+            UntaggedExampleRule(abbreviations, source_languages)
+            if abbreviations is not None and source_languages is not None
+            else None
+        )
 
     def regions(self, document: str) -> BTRegions | None:
         """
@@ -83,7 +118,9 @@ class BTEntryParser:
         meta = MetadataReader(root, entry_id, warnings, self._orthography)
         headword = meta.headword()
         body = meta.body()
-        senses = SenseReader(warnings, self._orthography).read(body)
+        senses = SenseReader(
+            warnings, self._orthography, untagged=self._untagged
+        ).read(body)
         linked, similar = meta.cross_references()
         meta.warn_unknown_sections()
         previous, following = meta.navigation()

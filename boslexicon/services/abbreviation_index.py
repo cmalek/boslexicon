@@ -189,7 +189,9 @@ class AbbreviationIndex:
             text: An example's text.
 
         Returns:
-            The matches in text order, spans excluding any opening bracket.
+            The matches in text order, not overlapping (of two overlapping
+            matches the later, longer one is kept), spans excluding any
+            opening bracket.
 
         """
         tokens = list(re.finditer(r"\S+", text))
@@ -200,8 +202,12 @@ class AbbreviationIndex:
             if not _REFERENCE.match(text, token.end()):
                 continue
             match = self._longest_at(text, tokens, last)
-            if match is not None:
-                found.append(match)
+            if match is None:
+                continue
+            if found and match.start < found[-1].end:
+                # "Lchdm. iii. 162": the longer span ending later replaces it.
+                found.pop()
+            found.append(match)
         return found
 
     def _longest_at(
@@ -320,6 +326,27 @@ class AbbreviationIndex:
             if pattern.search(text):
                 return label
         return None
+
+    def find_language_labels(self, text: str) -> list[tuple[str, int, int]]:
+        """
+        Find every foreign-language label in `text`, with its span.
+
+        Args:
+            text: An example's text.
+
+        Returns:
+            ``(label, start, end)`` for each occurrence, by
+            :meth:`find_language_label`'s rules, in text order; a shorter
+            label inside a longer one's span is not repeated.
+
+        """
+        found: list[tuple[str, int, int]] = []
+        for label, pattern in self._labels:
+            for match in pattern.finditer(text):
+                start, end = match.span()
+                if not any(s <= start and end <= e for _, s, e in found):
+                    found.append((label, start, end))
+        return sorted(found, key=lambda item: item[1])
 
     def _label_patterns(self) -> list[tuple[str, re.Pattern[str]]]:
         """

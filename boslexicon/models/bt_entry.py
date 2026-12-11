@@ -11,8 +11,10 @@ its square brackets and ``BTVariant.text`` and ``full``; ``derived_forms``;
 ``BTEntryRef.headword`` in ``linked`` and ``similar``; the ``citation`` and
 ``linked`` runs and the ``grammar`` runs (outside brackets) of every
 :class:`BTInline`; and the ``plain`` runs of ``BTExample.original`` when
-``original_lang`` is ``oen`` or ``None`` (the site omits the tag on some Old
-English quotations, so an untagged example is read as Old English).
+``original_lang`` is ``oen``, or ``None`` (the site omits the tag on some Old
+English quotations, so an untagged example is read as Old English unless a
+foreign-language label or an attribution to a work that is not Old English
+says otherwise; the abbreviations of its attributions keep their spelling).
 
 Everything else keeps the page's spelling: ``BTEtymology`` and ``etymology``,
 ``equivalent``, ``cognate`` and ``reference`` runs, definition prose,
