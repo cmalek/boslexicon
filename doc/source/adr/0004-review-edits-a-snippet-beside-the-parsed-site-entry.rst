@@ -5,7 +5,7 @@ Review edits a snippet beside the parsed site entry
 
 It amends ADR 0002 sections 2, 4, and 5 where they describe the remediation screen and the ledger. The amendments are listed under Consequences.
 
-**Status:** proposed. Section 6 passed its spike.
+**Status:** accepted. Section 6 passed its spike, and a hand test of the finished screen on a copy of the real data (2026-12-10) confirmed snippet editing, special-character typing, F5 look-up and Ctrl+Q.
 
 Decision
 --------
