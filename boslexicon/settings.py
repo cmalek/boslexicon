@@ -76,6 +76,25 @@ class Settings(BaseSettings):
         ),
     )
 
+    #: Bosworth-Toller's list of abbreviations; a relative path is read from
+    #: the repository root.
+    abbreviations_file: str = Field(
+        default="data/bosworth_and_toller_abbreviations.json",
+        description=(
+            "Bosworth-Toller's list of abbreviations (JSON), relative to the "
+            "repository root"
+        ),
+    )
+    #: Overrides of the source-language classifier, ``{"<heading>": "<lang>"}``;
+    #: a relative path is read from the repository root.
+    abbreviation_languages_file: str = Field(
+        default="data/abbreviation_languages.json",
+        description=(
+            "Overrides of the source language of abbreviation records, as a JSON "
+            "object of heading to language, relative to the repository root"
+        ),
+    )
+
     @classmethod
     def settings_customise_sources(
         cls,

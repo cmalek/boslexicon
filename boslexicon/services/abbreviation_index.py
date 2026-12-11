@@ -1,0 +1,265 @@
+"""
+Look up Bosworth-Toller's abbreviations and find them in example texts.
+
+The list (``data/bosworth_and_toller_abbreviations.json``) names the works
+the dictionary quotes. An example without a language tag often ends with
+such an abbreviation and a reference (``Blickl. Homl. 219, 4.``), and may
+carry a language label (``Icel.``) that marks it as not Old English.
+:class:`AbbreviationIndex` loads the list and answers both questions.
+"""
+
+from __future__ import annotations
+
+import html
+import json
+import re
+from typing import TYPE_CHECKING
+
+from ..models.abbreviation import Abbreviation, AttributionMatch, SourceLanguage
+from .folding import ASCII_KEY_FOLD, fold_text
+from .language_names import language_name
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+#: Language labels that mark a text as not Old English even when the list has
+#: no record for them, or a record that is a cross-reference (``O. Sax.`` is
+#: ``v. Hél.``). Every one is unambiguous: none is also the name of a work.
+UNAMBIGUOUS_LABELS: tuple[str, ...] = (
+    "Icel.",
+    "Goth.",
+    "O. Sax.",
+    "O. H. Ger.",
+    "M. H. Ger.",
+    "O. L. Ger.",
+    "O. Frs.",
+    "O. Nrs.",
+    "Lat.",
+)
+
+#: A reference after an abbreviation: a number, a lowercase roman numeral
+#: ending in ``.`` or ``,``, or ``p.`` / ``pref.`` (``Exon. Th. 120, 2``,
+#: ``Homl. Th. i. 462``, ``Bt. pref.``).
+_REFERENCE = re.compile(r"\s+(?:\d|[ivxlc]+[.,]|p\.\s*\d|pref\.)")
+
+#: Characters that may open a token without belonging to an abbreviation.
+_OPENERS = "([\"'"
+
+#: Characters that end a token which is no abbreviation (``Orm, 13289``).
+_CLAUSE_END = (",", ":")
+
+#: The fewest letters an abbreviation found in running text may have, so
+#: single-letter headings (``B.``) are never taken for an attribution.
+_MIN_LETTERS = 2
+
+
+def fold_abbreviation(text: str) -> str:
+    """
+    Fold an abbreviation so its printed variants compare equal.
+
+    Args:
+        text: An abbreviation, such as ``A. R.``, ``A.R.`` or ``AElfc.``.
+
+    Returns:
+        `text` without marks or case, ``æ`` as ``ae`` (and ``þ``/``ð`` as
+        ``th``), brackets dropped, every space removed, and trailing ``.``,
+        ``;`` and ``,`` stripped.
+
+    """
+    folded = fold_text(text).translate(ASCII_KEY_FOLD)
+    return "".join(folded.split()).rstrip(".;,")
+
+
+class AbbreviationIndex:
+    """
+    The abbreviations list, loaded once and folded for lookup.
+
+    Every record is indexed under its heading and each of its spellings, so a
+    heading printed several ways is found by any of them.
+
+    Args:
+        path: The JSON file of records with ``heading``, ``spellings`` and
+            ``text``; their HTML entities are unescaped on loading.
+
+    """
+
+    def __init__(self, path: Path) -> None:
+        """
+        Load and index the records.
+
+        Args:
+            path: The abbreviations JSON file.
+
+        """
+        raw = json.loads(path.read_text(encoding="utf-8"))
+        #: Every record, in file order.
+        self.records: tuple[Abbreviation, ...] = tuple(
+            self._record(position, item) for position, item in enumerate(raw)
+        )
+        #: Folded heading or spelling to the records that carry it.
+        self._keys: dict[str, list[Abbreviation]] = {}
+        for record in self.records:
+            for form in {record.heading, *record.spellings}:
+                key = fold_abbreviation(form)
+                if key and record not in self._keys.setdefault(key, []):
+                    self._keys[key].append(record)
+        #: The most whitespace-separated tokens any indexed form has.
+        self._max_tokens = max(
+            (len(form.split()) for r in self.records for form in r.spellings),
+            default=1,
+        )
+        #: Foreign-language labels with the pattern that finds each.
+        self._labels = self._label_patterns()
+
+    @staticmethod
+    def _record(position: int, item: dict[str, object]) -> Abbreviation:
+        """
+        Build one record from its JSON object.
+
+        Args:
+            position: The record's index in the file.
+            item: The JSON object.
+
+        Returns:
+            The record, entities unescaped and spellings stripped.
+
+        """
+        spellings = item.get("spellings") or []
+        return Abbreviation(
+            heading=html.unescape(str(item["heading"])).strip(),
+            spellings=tuple(
+                html.unescape(str(s)).strip()
+                for s in spellings  # type: ignore[attr-defined]
+            ),
+            text=html.unescape(str(item.get("text") or "")).strip(),
+            position=position,
+        )
+
+    def lookup(self, abbreviation: str) -> tuple[Abbreviation, ...]:
+        """
+        Find every record an abbreviation names.
+
+        Args:
+            abbreviation: The abbreviation in any printed variant.
+
+        Returns:
+            The matching records in file order; empty when none match.
+
+        """
+        return tuple(self._keys.get(fold_abbreviation(abbreviation), ()))
+
+    def find_attributions(self, text: str) -> list[AttributionMatch]:
+        """
+        Find every known abbreviation in `text` followed by a reference.
+
+        A match is the longest run of whole tokens that folds to a known
+        heading or spelling of at least two letters and is directly followed
+        by a reference (a number, a roman numeral or ``p.``). A bare word
+        that happens to be a heading is not a match.
+
+        Args:
+            text: An example's text.
+
+        Returns:
+            The matches in text order, spans excluding any opening bracket.
+
+        """
+        tokens = list(re.finditer(r"\S+", text))
+        found: list[AttributionMatch] = []
+        for last, token in enumerate(tokens):
+            if token.group().endswith(_CLAUSE_END):
+                continue
+            if not _REFERENCE.match(text, token.end()):
+                continue
+            match = self._longest_at(text, tokens, last)
+            if match is not None:
+                found.append(match)
+        return found
+
+    def _longest_at(
+        self, text: str, tokens: list[re.Match[str]], last: int
+    ) -> AttributionMatch | None:
+        """
+        Find the longest known abbreviation ending with token `last`.
+
+        Args:
+            text: The text the tokens come from.
+            tokens: The text's whitespace-separated tokens.
+            last: The index of the token the abbreviation must end with.
+
+        Returns:
+            The match, or ``None`` when no run of tokens ending there is a
+            known abbreviation.
+
+        """
+        end = tokens[last].end()
+        for size in range(min(self._max_tokens, last + 1), 0, -1):
+            first = tokens[last - size + 1]
+            window = text[first.start() : end]
+            inner = tokens[last - size + 1 : last]
+            if any(t.group().endswith(_CLAUSE_END) for t in inner):
+                continue
+            start = first.start() + len(window) - len(window.lstrip(_OPENERS))
+            key = fold_abbreviation(text[start:end])
+            records = self._keys.get(key)
+            if records and sum(c.isalpha() for c in key) >= _MIN_LETTERS:
+                return AttributionMatch(abbreviation=records[0], start=start, end=end)
+        return None
+
+    def find_attribution(self, text: str) -> Abbreviation | None:
+        """
+        Find the abbreviation an example's text is attributed to.
+
+        Args:
+            text: An example's text.
+
+        Returns:
+            The record of the last attribution in `text` (the one at its
+            end), or ``None`` when it has none.
+
+        """
+        found = self.find_attributions(text)
+        return found[-1].abbreviation if found else None
+
+    def find_language_label(self, text: str) -> str | None:
+        """
+        Find a label of a language other than Old English in `text`.
+
+        Labels match as printed (case-sensitive) and as whole tokens, with
+        or without the spaces between their parts and the final ``.``:
+        ``O.H.Ger.`` and ``Goth,`` are found, ``Gothic`` and ``lat.`` are not.
+
+        Args:
+            text: An example's text.
+
+        Returns:
+            The label as the list spells it (``O. H. Ger.``), or ``None``.
+
+        """
+        for label, pattern in self._labels:
+            if pattern.search(text):
+                return label
+        return None
+
+    def _label_patterns(self) -> list[tuple[str, re.Pattern[str]]]:
+        """
+        Build the foreign-language labels and their patterns.
+
+        Returns:
+            ``(label, pattern)`` pairs, longest label first: the records whose
+            text is a non-Old-English language name, and
+            :data:`UNAMBIGUOUS_LABELS`.
+
+        """
+        labels = set(UNAMBIGUOUS_LABELS)
+        for record in self.records:
+            language = language_name(record.text)
+            if language is not None and language is not SourceLanguage.OE:
+                labels.add(record.heading)
+        patterns = []
+        for label in sorted(labels, key=lambda lab: (-len(lab), lab)):
+            parts = [re.escape(p) for p in re.split(r"[.\s]+", label) if p]
+            body = r"\.?\s*".join(parts)
+            pattern = re.compile(rf"(?<![^\W\d_]){body}(?![^\W\d_])")
+            patterns.append((label, pattern))
+        return patterns
