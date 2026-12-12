@@ -22,6 +22,8 @@ from typing import TYPE_CHECKING, Any, Literal, NamedTuple
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping, Sequence
 
+    from boslexicon.models.entry_split import SplitPart
+
 #: Filename for the ledger of every failure, for every flag.
 LEDGER_FILENAME = "ledger.json"
 
@@ -674,6 +676,72 @@ def record_splice(  # noqa: PLR0913, PLR0917
     _record_repairs(directory, flag, dropped, kept)
     _save_ledger(directory, kept)
     return len(dropped)
+
+
+def _split_row(row: Failure, parts: Sequence[SplitPart]) -> Failure | None:
+    """
+    `row` moved onto the split part that holds its flag.
+
+    Args:
+        row: A ledger row whose raw line was split.
+        parts: The entries cut out of that line.
+
+    Returns:
+        The row re-keyed to the part's line, keeping its entry ids and,
+        when it has none yet, taking its pre-split instance as origin. Or
+        ``None`` when no part holds the flag where the row says it is.
+
+    """
+    for part in parts:
+        if part.start <= row.offset < part.end:
+            offset = row.offset - part.start + part.body_start
+            if part.line[offset : offset + len(row.flag)] != row.flag:
+                return None
+            return replace(
+                row,
+                raw_line=part.line,
+                offset=offset,
+                origin_raw_line=row.origin.raw_line,
+                origin_offset=row.origin.offset,
+            )
+    return None
+
+
+def record_splits(directory: Path, splits: Mapping[str, Sequence[SplitPart]]) -> int:
+    """
+    Re-key the ledger rows of lines that were split into several entries.
+
+    Args:
+        directory: Where ``ledger.json`` lives.
+        splits: Each old raw line that was split, mapped to the entries
+            cut out of it.
+
+    Side Effects:
+        Each row of a split line moves onto the entry that holds its
+        flag, with its offset rebased, keeping its entry ids and origin.
+        Rewrites ``ledger.json`` only when a row changed.
+
+    Returns:
+        How many rows were dropped because no entry held their flag.
+
+    """
+    directory = Path(directory)
+    ledger = _load_ledger(directory)
+    kept: list[Failure] = []
+    dropped = 0
+    for row in ledger:
+        parts = splits.get(row.raw_line)
+        if parts is None:
+            kept.append(row)
+            continue
+        moved = _split_row(row, parts)
+        if moved is None:
+            dropped += 1
+        else:
+            kept.append(moved)
+    if kept != ledger:
+        _save_ledger(directory, kept)
+    return dropped
 
 
 def append_failure(directory: Path, failure: Failure) -> None:

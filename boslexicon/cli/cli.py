@@ -21,6 +21,8 @@ from ..reconcile.resolve import (
 )
 from ..services.abbreviation_index import LexiconDataError
 from ..services.entry_backfill import EntryBackfill
+from ..services.entry_split_run import EntrySplitRun
+from ..services.entry_splitter import EntrySplitter
 from ..services.lexicon_resources import LexiconResources
 from ..settings import Settings
 from .review_app import run_review
@@ -370,6 +372,89 @@ def review(
     except LockHeld as exc:
         print_error(str(exc))
         sys.exit(1)
+
+
+@reconcile.command("split-entries")
+@click.option(
+    "--data-file",
+    type=click.Path(exists=True, dir_okay=False, path_type=Path),
+    default=str(default_data_file()),
+    show_default=True,
+    help="The dictionary text file to split.",
+)
+@click.option(
+    "--state-dir",
+    type=click.Path(file_okay=False, path_type=Path),
+    default=str(default_state_dir()),
+    show_default=True,
+    help="Where ledger.json, run.json, and reconcile.lock live.",
+)
+@click.option(
+    "--dry-run", is_flag=True, help="Report what would change; write nothing."
+)
+@click.option(
+    "--include-review",
+    is_flag=True,
+    help="Also split the boundaries that have no join colon or entry cue.",
+)
+@click.option(
+    "--review-file",
+    type=click.Path(dir_okay=False, path_type=Path),
+    default=None,
+    help="Write the boundaries left unsplit to this tab-separated file.",
+)
+def split_entries(
+    data_file: Path,
+    state_dir: Path,
+    dry_run: bool,
+    include_review: bool,
+    review_file: Path | None,
+) -> None:
+    """
+    Split lines that hold several Addenda entries into one entry per
+    line, in key order, and re-key the ledger rows on them.
+
+    \f
+
+    Args:
+        data_file: The dictionary text file to split.
+        state_dir: Where ``ledger.json`` and ``reconcile.lock`` live.
+        dry_run: Report only.
+        include_review: Apply the boundaries that are left for review.
+        review_file: Where to write the boundaries left unsplit.
+
+    Side Effects:
+        Takes the reconcile lock, rewrites ``ledger.json`` and the data
+        file unless `dry_run`, and prints one summary line.
+
+    """  # noqa: D301 - click cuts the help at a real form feed, not at r"\f"
+    run = EntrySplitRun(
+        EntrySplitter(include_review=include_review),
+        data_file=data_file,
+        state_dir=state_dir,
+    )
+    try:
+        with acquire(state_dir):
+            report = run.run(dry_run=dry_run)
+    except LockHeld as exc:
+        print_error(str(exc))
+        sys.exit(1)
+    if review_file is not None:
+        review_file.write_text(
+            "".join(
+                f"{r.line_number}\t{r.key}\t{r.headword}\t{r.context!r}\n"
+                for r in report.review
+            ),
+            encoding="utf-8",
+        )
+    verb = "would split" if dry_run else "split"
+    summary = (
+        f"{verb} {report.split_lines} lines, adding {report.new_entries} entries; "
+        f"{len(report.review)} boundaries left for review"
+    )
+    if report.dropped_rows:
+        summary += f"; dropped {report.dropped_rows} ledger rows"
+    console.print(summary)
 
 
 @reconcile.command("link-entries")

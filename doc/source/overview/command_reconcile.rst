@@ -6,11 +6,12 @@ Reconcile flags
 This page is the user guide for that command. The ADR is the decision
 record.
 
-The group has three commands. Each takes one flag argument.
+The group has four commands. All but ``split-entries`` take one flag argument.
 
 .. code-block:: bash
 
     boslexicon reconcile resolve FLAG
+    boslexicon reconcile split-entries
     boslexicon reconcile link-entries FLAG
     boslexicon reconcile review FLAG
 
@@ -21,6 +22,9 @@ needs-review mark.
 The workflow
 ------------
 
+0. ``split-entries`` puts each entry of a smashed line on a line of its own,
+   so a flag sits on the line of the entry it belongs to. Run it once,
+   before ``resolve``, and commit ``data/oe_bt.txt`` first.
 1. ``resolve`` walks every occurrence of the flag in ``data/oe_bt.txt``.
    It writes a gap only when the copies on bosworthtoller.com agree.
    Every other occurrence is a row in ``reconcile/ledger.json``.
@@ -95,6 +99,23 @@ Successful means the gate wrote the file. Failed means a ledger row for
 a start occurrence of this flag is still present. Attempted is
 successful plus failed plus repairs. Repairs are counted and are not a
 separate label on that line.
+
+What ``split-entries`` does
+---------------------------
+
+Toller's Addenda run short entries one after another, and some lines of
+``data/oe_bt.txt`` hold a whole run, joined by a ``:`` or by nothing.
+``split-entries`` cuts such a line into one ``key@body@headword`` line per
+entry and inserts each new line in key order, after any line that already has
+its key. It moves the ledger rows of a split line onto the entry that holds
+their flag. It sends no request and prints one line, for example
+``split 1154 lines, adding 2158 entries; 290 boundaries left for review``.
+
+A boundary with a join colon or an Addenda cue (``v.``, ``Add``, ``Dele``)
+is split. One with neither is left for review. ``--review-file PATH`` writes
+those to a tab-separated file, and ``--include-review`` splits them too.
+``--dry-run`` reports the counts and writes nothing. A second run finds
+nothing to split. See ADR 0007.
 
 What ``link-entries`` does
 --------------------------
@@ -284,7 +305,7 @@ the header says ``nothing left to review``.
 The commands cannot run at the same time
 ----------------------------------------
 
-``resolve``, ``link-entries``, and ``review`` all take
+``resolve``, ``split-entries``, ``link-entries``, and ``review`` all take
 ``reconcile/reconcile.lock`` with a
 non-blocking exclusive flock and write this process's pid in the file. If another live process
 holds the lock, the command prints ``reconcile lock held by process N``
@@ -363,8 +384,8 @@ environment names ``BOSLEXICON_BOSWORTH_TOLLER_USER_AGENT``,
 ``BOSLEXICON_BOSWORTH_TOLLER_WAIT_SECONDS``, and
 ``BOSLEXICON_BOSWORTH_TOLLER_CACHE_DIR``.
 
-``resolve`` and ``review`` each take ``--data-file`` and ``--state-dir``;
-``link-entries`` takes only ``--state-dir``.
+``resolve``, ``split-entries``, and ``review`` each take ``--data-file`` and
+``--state-dir``; ``link-entries`` takes only ``--state-dir``.
 ``--data-file`` defaults to ``data/oe_bt.txt`` at the repository root and
 must name an existing file. ``--state-dir`` defaults to ``reconcile/`` at
 the repository root. That directory holds ``ledger.json``, ``run.json``,
