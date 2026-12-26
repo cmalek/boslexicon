@@ -8,10 +8,14 @@ sometimes holds a whole run on the line of its first entry, joined by a
 
 from __future__ import annotations
 
+import ast
 import re
 import unicodedata
+from collections import Counter
+from pathlib import Path
 
 from boslexicon.models.entry_split import (
+    Acceptance,
     Boundary,
     Confidence,
     LineSplit,
@@ -19,6 +23,8 @@ from boslexicon.models.entry_split import (
 )
 from boslexicon.services.folding import fold_headword_ascii
 
+#: Characters kept either side of a boundary as its context.
+CONTEXT_WIDTH = 60
 #: A bold span.
 _BOLD = re.compile(r"<B>(.*?)</B>")
 #: A bold sense marker such as ``I.``, ``II.``, ``B. IV.``, ``a`` or ``3.``.
@@ -38,6 +44,27 @@ _JOIN = re.compile(r":\s*$")
 _OPENER = re.compile(
     r"[.,;:]?\s*(?:<I>(?:Add|Dele|For|Substitute|Take|l\.)|v\.|Cf\.|cf\.)"
 )
+
+
+def _order_forms(word: str) -> tuple[str, str]:
+    """
+    Fold `word` both ways Toller sorts it.
+
+    Some ``ge-`` words stand under the letter after the prefix, others
+    under ``g``, so a word is in order if either form is.
+
+    Args:
+        word: A headword as `_headword_form` returns it.
+
+    Returns:
+        The folded word, and the folded word without a leading ``ge-``
+        or hyphen.
+
+    """
+    return (
+        fold_headword_ascii(word),
+        fold_headword_ascii(word.lstrip("-").removeprefix("ge-")),
+    )
 
 
 def _headword_form(bold: str) -> str:
@@ -76,19 +103,43 @@ class EntrySplitter:
     Args:
         include_review: Apply ``REVIEW`` boundaries too. Default is to
             leave them for a person to check.
+        accepted: ``REVIEW`` boundaries a person has checked; those are
+            applied too.
 
     """
 
-    def __init__(self, *, include_review: bool = False) -> None:
+    def __init__(
+        self,
+        *,
+        include_review: bool = False,
+        accepted: frozenset[Acceptance] = frozenset(),
+    ) -> None:
         """
-        Choose which confidence tiers to apply.
+        Choose which boundaries to apply.
 
         Keyword Args:
             include_review: Apply ``REVIEW`` boundaries as well as ``HIGH``.
+            accepted: ``REVIEW`` boundaries to apply.
 
         """
         #: Whether ``REVIEW`` boundaries are applied.
         self.include_review = include_review
+        #: The ``REVIEW`` boundaries a person accepted.
+        self.accepted = accepted
+
+    def accepts(self, key: str, boundary: Boundary) -> bool:
+        """
+        Whether a person accepted `boundary` on the line with `key`.
+
+        Args:
+            key: The record key of the line.
+            boundary: A boundary found on that line.
+
+        Returns:
+            ``True`` when an accepted row names it.
+
+        """
+        return any(a.matches(key, boundary) for a in self.accepted)
 
     def boundaries(self, line: str) -> list[Boundary]:
         """
@@ -106,25 +157,33 @@ class EntrySplitter:
         offset = len(key) + 1
         spans = list(_BOLD.finditer(body))
         first = body.startswith("<B>")
-        previous = fold_headword_ascii(
-            _headword_form(spans[0].group(1)) if first and spans else key
+        previous = (
+            _order_forms(_headword_form(spans[0].group(1)))
+            if first and spans
+            else (fold_headword_ascii(key),) * 2
         )
         found: list[Boundary] = []
+        repeats: Counter[str] = Counter()
         for span in spans[1:] if first else spans:
             before = body[: span.start()].rstrip()
             word = _headword_form(span.group(1))
             if not self._starts_entry(span.group(1), word, before):
                 continue
-            folded = fold_headword_ascii(word)
-            if folded < previous:
+            folded = _order_forms(word)
+            if folded[0] < previous[0] and folded[1] < previous[1]:
                 continue
             previous = folded
             joined = _JOIN.search(before) or _OPENER.match(body, span.end())
+            repeats[word] += 1
             found.append(
                 Boundary(
                     offset + span.start(),
                     word,
                     Confidence.HIGH if joined else Confidence.REVIEW,
+                    repeats[word],
+                    line[max(0, offset + span.start() - CONTEXT_WIDTH) :][
+                        : 2 * CONTEXT_WIDTH
+                    ],
                 )
             )
         return found
@@ -168,12 +227,16 @@ class EntrySplitter:
 
         """
         found = self.boundaries(line)
+        key, _, rest = line.partition("@")
         applied = [
-            b for b in found if self.include_review or b.confidence is Confidence.HIGH
+            b
+            for b in found
+            if self.include_review
+            or b.confidence is Confidence.HIGH
+            or self.accepts(key, b)
         ]
         if not applied:
             return None
-        key, _, rest = line.partition("@")
         tail = rest.rpartition("@")[2]
         body_start = len(key) + 1
         body_end = len(line) - len(tail) - 1
@@ -193,3 +256,51 @@ class EntrySplitter:
             )
         skipped = tuple(b for b in found if b not in applied)
         return LineSplit(line, tuple(parts), skipped)
+
+
+def _context_of(field: str) -> str:
+    """
+    The context text of a review-file field.
+
+    Args:
+        field: A field written with :func:`repr`.
+
+    Returns:
+        The string, or ``""`` (matches anything) when it is not a string
+        literal.
+
+    """
+    try:
+        value = ast.literal_eval(field)
+    except (ValueError, SyntaxError):
+        return ""
+    return value if isinstance(value, str) else ""
+
+
+def read_accepted(path: Path) -> frozenset[Acceptance]:
+    """
+    Read the boundaries a person kept in a review file.
+
+    Args:
+        path: A file written by ``--review-file``: tab-separated
+            ``line number, key, headword, occurrence, context`` rows, from
+            which a person has deleted the rows that should not be split.
+
+    Returns:
+        One :class:`~boslexicon.models.entry_split.Acceptance` per row.
+        Blank lines are skipped and the line number is not used, so the
+        file matches after an earlier split has moved lines. A row from
+        an older four-column file has no occurrence and reads as ``0``,
+        which accepts every repeat of that headword.
+
+    """
+    rows = set()
+    for row in Path(path).read_text(encoding="utf-8").splitlines():
+        fields = row.split("\t")
+        if len(fields) < 4:  # noqa: PLR2004
+            continue
+        has_count = len(fields) >= 5 and fields[3].isdigit()  # noqa: PLR2004
+        occurrence = int(fields[3]) if has_count else 0
+        context = _context_of(fields[4] if has_count else fields[3])
+        rows.add(Acceptance(fields[1], fields[2], occurrence, context))
+    return frozenset(rows)

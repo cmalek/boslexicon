@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import pytest
 
-from boslexicon.models.entry_split import Confidence
-from boslexicon.services.entry_splitter import EntrySplitter
+from boslexicon.models.entry_split import Acceptance, Confidence
+from boslexicon.services.entry_splitter import EntrySplitter, read_accepted
 
 BEGRAFAN = (
     "begrafan@<B>be-grafan.</B> <I>Add:</I> [<I>O. Sax.</I> bi-graban: UNCERTAIN "
@@ -104,3 +104,109 @@ class TestConfidence:
     def test_a_cue_after_the_headword_makes_a_boundary_high(self, splitter):
         line = "x@<B>aaa.</B> v. b. <B>bbb.</B> <I>Add:</I> v. c@aaa"
         assert [b.confidence for b in splitter.boundaries(line)] == [Confidence.HIGH]
+
+
+class TestAccepted:
+    NO_CUE = TestConfidence.NO_CUE
+    TWICE = "aa@<B>aa.</B> v. x: <B>bb.</B> <I>Add:</I> v. y: <B>bb.</B> <I>Add:</I> v. z@aa"
+
+    def _only(self, line):
+        (boundary,) = EntrySplitter().boundaries(line)
+        return boundary
+
+    def test_a_review_boundary_the_person_accepted_is_applied(self):
+        boundary = self._only(self.NO_CUE)
+        accepted = frozenset(
+            {Acceptance("gerihtan", "ge-rinning", 1, boundary.context)}
+        )
+        split = EntrySplitter(accepted=accepted).split(self.NO_CUE)
+        assert [part.key for part in split.parts] == ["gerihtan", "gerinning"]
+
+    @pytest.mark.parametrize(
+        "pick",
+        [
+            lambda c: Acceptance("other", "ge-rinning", 1, c),
+            lambda c: Acceptance("gerihtan", "ge-rinnan", 1, c),
+            lambda c: Acceptance("gerihtan", "ge-rinning", 2, c),
+            lambda c: Acceptance("gerihtan", "ge-rinning", 1, c + "x"),
+        ],
+    )
+    def test_a_row_that_differs_in_any_part_is_not_applied(self, pick):
+        context = self._only(self.NO_CUE).context
+        splitter = EntrySplitter(accepted=frozenset({pick(context)}))
+        assert splitter.split(self.NO_CUE) is None
+
+    def test_a_row_whose_context_was_cut_short_still_applies(self):
+        context = self._only(self.NO_CUE).context
+        assert len(context) > 12
+        accepted = frozenset({Acceptance("gerihtan", "ge-rinning", 1, context[:-12])})
+        split = EntrySplitter(accepted=accepted).split(self.NO_CUE)
+        assert [part.key for part in split.parts] == ["gerihtan", "gerinning"]
+
+    def test_a_row_context_that_differs_before_its_end_is_not_applied(self):
+        context = self._only(self.NO_CUE).context
+        accepted = frozenset(
+            {Acceptance("gerihtan", "ge-rinning", 1, "X" + context[1:-12])}
+        )
+        assert EntrySplitter(accepted=accepted).split(self.NO_CUE) is None
+
+    def test_boundaries_count_repeats_of_one_headword_in_a_line(self):
+        found = EntrySplitter().boundaries(self.TWICE)
+        assert [(b.headword, b.occurrence) for b in found] == [("bb", 1), ("bb", 2)]
+
+    def test_occurrence_zero_accepts_every_repeat(self):
+        first, second = EntrySplitter().boundaries(self.TWICE)
+        splitter = EntrySplitter(accepted=frozenset({Acceptance("aa", "bb", 0, "")}))
+        assert splitter.accepts("aa", first)
+        assert splitter.accepts("aa", second)
+
+    def test_an_occurrence_accepts_only_that_repeat(self):
+        first, second = EntrySplitter().boundaries(self.TWICE)
+        splitter = EntrySplitter(accepted=frozenset({Acceptance("aa", "bb", 2, "")}))
+        assert not splitter.accepts("aa", first)
+        assert splitter.accepts("aa", second)
+
+
+class TestReadAccepted:
+    def test_reads_key_headword_occurrence_and_context(self, tmp_path):
+        path = tmp_path / "review.tsv"
+        path.write_text(
+            "12\tgerihtan\tge-rinning\t2\t'some ctx'\n\n40\tbearde\tbearn\t1\t''\n",
+            encoding="utf-8",
+        )
+        assert read_accepted(path) == frozenset(
+            {
+                Acceptance("gerihtan", "ge-rinning", 2, "some ctx"),
+                Acceptance("bearde", "bearn", 1, ""),
+            }
+        )
+
+    def test_a_four_column_file_reads_every_repeat_with_its_context(self, tmp_path):
+        path = tmp_path / "review.tsv"
+        path.write_text("12\tgerihtan\tge-rinning\t'ctx'\n", encoding="utf-8")
+        assert read_accepted(path) == frozenset(
+            {Acceptance("gerihtan", "ge-rinning", 0, "ctx")}
+        )
+
+
+class TestGePrefixOrder:
+    """Toller sorts ``ge-`` words under the letter after the prefix."""
+
+    FERE = (
+        "fere@<B>-fēre.</B> v. ge-fēre; <I>m. A companion:</I> <B>ge-fēre;</B> "
+        "<I>n. A society:</I> <B>feredness.</B> v. forþ-feredness.@fere,-fere"
+    )
+
+    def test_an_entry_after_a_ge_word_sorts_by_the_letters_after_the_prefix(self):
+        found = EntrySplitter().boundaries(self.FERE)
+        assert [b.headword for b in found] == ["ge-fere", "feredness"]
+
+    def test_a_word_that_really_sorts_earlier_is_still_rejected(self):
+        line = "fere@<B>fēre.</B> v. a: <B>ge-fēre.</B> v. b: <B>fer.</B> v. c@fere"
+        found = EntrySplitter().boundaries(line)
+        assert [b.headword for b in found] == ["ge-fere"]
+
+    def test_a_word_in_order_with_the_prefix_kept_is_still_found(self):
+        line = "gewyrht@<B>ge-wyrht.</B> v. a: <B>gibb.</B> v. b@gewyrht"
+        found = EntrySplitter().boundaries(line)
+        assert [b.headword for b in found] == ["gibb"]

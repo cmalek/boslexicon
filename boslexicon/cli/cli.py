@@ -22,7 +22,7 @@ from ..reconcile.resolve import (
 from ..services.abbreviation_index import LexiconDataError
 from ..services.entry_backfill import EntryBackfill
 from ..services.entry_split_run import EntrySplitRun
-from ..services.entry_splitter import EntrySplitter
+from ..services.entry_splitter import EntrySplitter, read_accepted
 from ..services.lexicon_resources import LexiconResources
 from ..settings import Settings
 from .review_app import run_review
@@ -403,12 +403,19 @@ def review(
     default=None,
     help="Write the boundaries left unsplit to this tab-separated file.",
 )
-def split_entries(
+@click.option(
+    "--apply-review-file",
+    type=click.Path(exists=True, dir_okay=False, path_type=Path),
+    default=None,
+    help="Also split the boundaries listed in this edited --review-file.",
+)
+def split_entries(  # noqa: PLR0913, PLR0917
     data_file: Path,
     state_dir: Path,
     dry_run: bool,
     include_review: bool,
     review_file: Path | None,
+    apply_review_file: Path | None,
 ) -> None:
     """
     Split lines that hold several Addenda entries into one entry per
@@ -422,14 +429,16 @@ def split_entries(
         dry_run: Report only.
         include_review: Apply the boundaries that are left for review.
         review_file: Where to write the boundaries left unsplit.
+        apply_review_file: An edited review file whose boundaries are split.
 
     Side Effects:
         Takes the reconcile lock, rewrites ``ledger.json`` and the data
         file unless `dry_run`, and prints one summary line.
 
     """  # noqa: D301 - click cuts the help at a real form feed, not at r"\f"
+    accepted = read_accepted(apply_review_file) if apply_review_file else frozenset()
     run = EntrySplitRun(
-        EntrySplitter(include_review=include_review),
+        EntrySplitter(include_review=include_review, accepted=accepted),
         data_file=data_file,
         state_dir=state_dir,
     )
@@ -442,7 +451,8 @@ def split_entries(
     if review_file is not None:
         review_file.write_text(
             "".join(
-                f"{r.line_number}\t{r.key}\t{r.headword}\t{r.context!r}\n"
+                f"{r.line_number}\t{r.key}\t{r.headword}\t{r.occurrence}\t"
+                f"{r.context!r}\n"
                 for r in report.review
             ),
             encoding="utf-8",
@@ -455,6 +465,13 @@ def split_entries(
     if report.dropped_rows:
         summary += f"; dropped {report.dropped_rows} ledger rows"
     console.print(summary)
+    if report.unmatched:
+        shown = ", ".join(f"{a.key}/{a.headword}" for a in report.unmatched[:10])
+        console.print(
+            f"{len(report.unmatched)} rows of the review file matched no boundary "
+            f"(already split, or a stale file?): {shown}",
+            markup=False,
+        )
 
 
 @reconcile.command("link-entries")

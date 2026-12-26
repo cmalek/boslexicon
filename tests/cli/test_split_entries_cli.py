@@ -70,8 +70,8 @@ def test_review_boundaries_go_to_the_review_file(runner, tmp_path, printed):
     result = _invoke(runner, (data, tmp_path / "state"), "--review-file", str(review))
     assert result.exit_code == 0, result.output
     row = review.read_text(encoding="utf-8").splitlines()[0].split("\t")
-    assert row[:3] == ["1", "cc", "cd"]
-    assert "<B>cd,</B>" in row[3]
+    assert row[:4] == ["1", "cc", "cd", "1"]
+    assert "<B>cd,</B>" in row[4]
     assert printed == ["split 0 lines, adding 0 entries; 1 boundaries left for review"]
 
 
@@ -97,3 +97,31 @@ def test_help_shows_only_the_summary(runner):
     result = runner.invoke(cli, ["reconcile", "split-entries", "--help"])
     assert result.exit_code == 0, result.output
     assert "Args:" not in result.output
+
+
+def test_apply_review_file_splits_only_the_rows_left_in_it(runner, tmp_path, printed):
+    data = tmp_path / "d.txt"
+    data.write_text(NO_CUE + "\n", encoding="utf-8")
+    review = tmp_path / "review.tsv"
+    _invoke(
+        runner, (data, tmp_path / "state"), "--dry-run", "--review-file", str(review)
+    )
+    printed.clear()
+    result = _invoke(
+        runner, (data, tmp_path / "state"), "--apply-review-file", str(review)
+    )
+    assert result.exit_code == 0, result.output
+    assert len(data.read_text(encoding="utf-8").splitlines()) == 2
+    assert printed == ["split 1 lines, adding 1 entries; 0 boundaries left for review"]
+
+
+def test_a_stale_apply_review_row_is_warned_about(runner, tmp_path, printed):
+    data = tmp_path / "d.txt"
+    data.write_text(NO_CUE + "\n", encoding="utf-8")
+    listed = tmp_path / "keep.tsv"
+    listed.write_text("1\tnokey\tnohead\t1\t'ctx'\n", encoding="utf-8")
+    result = _invoke(
+        runner, (data, tmp_path / "state"), "--apply-review-file", str(listed)
+    )
+    assert result.exit_code == 0, result.output
+    assert any("matched no boundary" in line and "nokey" in line for line in printed)

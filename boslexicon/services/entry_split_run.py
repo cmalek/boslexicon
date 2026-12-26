@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from boslexicon.models.entry_split import (
+    Acceptance,
     Confidence,
     LineSplit,
     ReviewItem,
@@ -24,9 +25,6 @@ from boslexicon.reconcile.ledger import atomic_write_text, record_splits
 
 if TYPE_CHECKING:
     from boslexicon.services.entry_splitter import EntrySplitter
-
-#: Characters of context kept either side of a review boundary.
-_CONTEXT = 60
 
 
 class EntrySplitRun:
@@ -85,7 +83,12 @@ class EntrySplitRun:
         lines = content.removesuffix("\n").split("\n")
         splits, review = self._find(lines)
         new_entries = sum(len(s.parts) - 1 for s in splits.values())
-        report = SplitReport(len(splits), new_entries, tuple(review))
+        report = SplitReport(
+            len(splits),
+            new_entries,
+            tuple(review),
+            unmatched=self._unmatched(lines),
+        )
         if dry_run or not splits:
             return report
         dropped = record_splits(
@@ -125,11 +128,37 @@ class EntrySplitRun:
                     index + 1,
                     key,
                     b.headword,
-                    line[max(0, b.position - _CONTEXT) : b.position + _CONTEXT],
+                    b.occurrence,
+                    b.context,
                 )
                 for b in left
             )
         return splits, review
+
+    def _unmatched(self, lines: list[str]) -> tuple[Acceptance, ...]:
+        """
+        The accepted pairs that no boundary in `lines` matches.
+
+        Args:
+            lines: Every data line.
+
+        Returns:
+            The accepted rows that no boundary matches, in a stable order;
+            empty when nothing was accepted.
+
+        """
+        if not self.splitter.accepted:
+            return ()
+        unmatched = set(self.splitter.accepted)
+        for line in lines:
+            key = line.partition("@")[0]
+            for b in self.splitter.boundaries(line):
+                unmatched = {a for a in unmatched if not a.matches(key, b)}
+        return tuple(
+            sorted(
+                unmatched, key=lambda a: (a.key, a.headword, a.occurrence, a.context)
+            )
+        )
 
     def _left(self, boundary) -> bool:
         """

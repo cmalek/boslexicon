@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 
+from boslexicon.models.entry_split import Acceptance
 from boslexicon.reconcile.ledger import Failure, _load_ledger, _save_ledger
 from boslexicon.services.entry_split_run import EntrySplitRun
 from boslexicon.services.entry_splitter import EntrySplitter
@@ -149,3 +150,28 @@ class TestReview:
         path.write_text(self.NO_CUE + "\n", encoding="utf-8")
         report = _run(tmp_path, path, include_review=True).run()
         assert (report.new_entries, report.review) == (1, ())
+
+
+class TestAcceptedReview:
+    NO_CUE = TestReview.NO_CUE
+
+    def _data(self, tmp_path):
+        path = tmp_path / "d.txt"
+        path.write_text(self.NO_CUE + "\n", encoding="utf-8")
+        return path
+
+    def _accept(self, tmp_path):
+        report = _run(tmp_path, self._data(tmp_path)).run(dry_run=True)
+        (item,) = report.review
+        return Acceptance(item.key, item.headword, item.occurrence, item.context)
+
+    def test_an_accepted_boundary_is_split_and_leaves_the_review_list(self, tmp_path):
+        accepted = frozenset({self._accept(tmp_path)})
+        report = _run(tmp_path, self._data(tmp_path), accepted=accepted).run()
+        assert (report.new_entries, report.review, report.unmatched) == (1, (), ())
+
+    def test_an_accepted_row_that_matches_no_boundary_is_reported(self, tmp_path):
+        stale = Acceptance("nokey", "nohead", 1, "")
+        report = _run(tmp_path, self._data(tmp_path), accepted=frozenset({stale})).run()
+        assert report.unmatched == (stale,)
+        assert report.new_entries == 0

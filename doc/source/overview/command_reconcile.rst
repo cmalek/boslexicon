@@ -113,7 +113,11 @@ their flag. It sends no request and prints one line, for example
 
 A boundary with a join colon or an Addenda cue (``v.``, ``Add``, ``Dele``)
 is split. One with neither is left for review. ``--review-file PATH`` writes
-those to a tab-separated file, and ``--include-review`` splits them too.
+those to a tab-separated file. Delete the rows that are not separate entries
+and pass the file back with ``--apply-review-file PATH`` to split the rows
+you kept, along with every join-or-cue boundary, in one run. A row that
+matches nothing (already split, or the file is out of date) is reported and
+changes nothing. ``--include-review`` splits all of them instead.
 ``--dry-run`` reports the counts and writes nothing. A second run finds
 nothing to split. See ADR 0007.
 

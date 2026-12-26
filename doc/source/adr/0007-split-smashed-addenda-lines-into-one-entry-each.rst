@@ -16,14 +16,16 @@ Decision
 - It is shaped like a headword: words joined by ``-``, ``'`` or a space, beginning with a lower-case letter or ``-``, and not a sense marker (``I.``, ``II.``, ``B. IV.``, ``a``, ``3.``).
 - The text before it ends an entry: a stop, ``:``, ``]``, ``)``, ``;`` or a closing italic.
 - That text does not end on a cross-reference cue: ``v.``, ``l.``, ``Cf.``, ``see``, ``here``, ``and add``, ``to``, ``and``, or ``Substitute`` (with or without its colon). A bold word after these names or replaces a form inside the same entry.
-- Its headword sorts at or after the headword before it, under ``fold_headword_ascii``. Addenda are alphabetical; a cross-reference usually is not.
+- Its headword sorts at or after the headword before it, under ``fold_headword_ascii``. Addenda are alphabetical; a cross-reference usually is not. Toller sorts some ``ge-`` words under ``g`` and others under the letter after the prefix, so a word passes if it is in order with the prefix kept or with a leading ``ge-`` and hyphen dropped.
 
 The headword is the bold text before the first ``,`` or ``;``, lower case, with macrons and other marks dropped and ``ǣ`` written ``æ``. That reproduces the last field on 91% of existing lines.
 
 2. Two confidence tiers
 ~~~~~~~~~~~~~~~~~~~~~~~
 
-A boundary is ``HIGH`` when a join colon ends the text before it, or an Addenda cue follows the headword: ``v.``, ``Cf.``, or ``<I>`` ``Add``, ``Dele``, ``For``, ``Substitute``, ``Take``, ``l.``. Otherwise it is ``REVIEW``. A run applies only ``HIGH`` boundaries; ``--include-review`` applies both. The ``REVIEW`` boundaries are counted in the summary and written to ``--review-file`` as ``line, key, headword, context``, for a person to read.
+A boundary is ``HIGH`` when a join colon ends the text before it, or an Addenda cue follows the headword: ``v.``, ``Cf.``, or ``<I>`` ``Add``, ``Dele``, ``For``, ``Substitute``, ``Take``, ``l.``. Otherwise it is ``REVIEW``. A run applies only ``HIGH`` boundaries; ``--include-review`` applies both. The ``REVIEW`` boundaries are counted in the summary and written to ``--review-file`` as tab-separated ``line, key, headword, occurrence, context``, for a person to read.
+
+A person can then delete the rows that are not entries and pass the file back with ``--apply-review-file``. The run splits every ``HIGH`` boundary and exactly the ``REVIEW`` boundaries left in the file. A row names its boundary by record key, headword, occurrence (a long run can repeat a headword) and the text around it, not by line number, so the file still matches in the same run that splits the ``HIGH`` boundaries. A row that matches nothing, because it was already applied or the file is stale, is reported and does nothing. An older four-column file (no occurrence) is accepted and matches every repeat of its headword.
 
 3. The new lines
 ~~~~~~~~~~~~~~~~
@@ -42,12 +44,12 @@ The ledger is rewritten before the data file. If the file write fails, a re-run 
 5. The command
 ~~~~~~~~~~~~~~
 
-``boslexicon reconcile split-entries [--data-file] [--state-dir] [--dry-run] [--include-review] [--review-file]``. It takes the reconcile lock, never opens the network, and prints one summary line. A second run finds nothing to split. ``run.json`` is not changed; the moved rows carry their origin, so a running ``resolve`` still accounts for them.
+``boslexicon reconcile split-entries [--data-file] [--state-dir] [--dry-run] [--include-review] [--review-file] [--apply-review-file]``. It takes the reconcile lock, never opens the network, and prints one summary line. A second run finds nothing to split. ``run.json`` is not changed; the moved rows carry their origin, so a running ``resolve`` still accounts for them.
 
 What the data showed
 --------------------
 
-On a copy of the real file and ledger: 1,154 lines split into 3,312 entries (2,158 added), 290 boundaries left for review. The file went from 58,164 to 60,322 lines with no key out of order and every line three fields. All 324 ledger rows kept a valid flag position. A second run split nothing. Every entry produced is unsplittable by the splitter. A check of random ``HIGH`` boundaries found one false positive, ``<I>Substitute</I>: <B>ge-hōn</B>``, which led to the ``Substitute`` cue.
+On a copy of the real file and ledger: 1,154 lines split into 3,312 entries (2,158 added), 290 boundaries left for review. Keeping every other row of the review file and applying it added 145 more entries, one per row kept, and a second run split nothing. The file went from 58,164 to 60,322 lines with no key out of order and every line three fields. All 324 ledger rows kept a valid flag position. A second run split nothing. Every entry produced is unsplittable by the splitter. A check of random ``HIGH`` boundaries found one false positive, ``<I>Substitute</I>: <B>ge-hōn</B>``, which led to the ``Substitute`` cue.
 
 Consequences
 ------------
