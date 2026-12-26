@@ -26,6 +26,8 @@ from ..services.entry_splitter import EntrySplitter, read_accepted
 from ..services.l_stroke import LStrokeRestorer
 from ..services.l_stroke_run import LStrokeRun
 from ..services.lexicon_resources import LexiconResources
+from ..services.thorn_fix import ThornFixer, read_thorn_rows
+from ..services.thorn_fix_run import ThornFixRun
 from ..settings import Settings
 from .review_app import run_review
 from .utils import console, print_error, print_info
@@ -541,6 +543,73 @@ def restore_l_stroke(
     if not dry_run:
         summary += f"; {report.rows_rekeyed} ledger rows re-keyed"
     console.print(summary)
+
+
+@reconcile.command("fix-thorn")
+@click.option(
+    "--data-file",
+    type=click.Path(exists=True, dir_okay=False, path_type=Path),
+    default=str(default_data_file()),
+    show_default=True,
+    help="The dictionary text file to correct.",
+)
+@click.option(
+    "--state-dir",
+    type=click.Path(file_okay=False, path_type=Path),
+    default=str(default_state_dir()),
+    show_default=True,
+    help="Where ledger.json, run.json, and reconcile.lock live.",
+)
+@click.option(
+    "--dry-run", is_flag=True, help="Report what would change; write nothing."
+)
+@click.option(
+    "--apply-review-file",
+    type=click.Path(exists=True, dir_okay=False, path_type=Path),
+    required=True,
+    help="The reviewed thorn report (bin/thorn_report.py) whose rows to apply.",
+)
+def fix_thorn(
+    data_file: Path, state_dir: Path, dry_run: bool, apply_review_file: Path
+) -> None:
+    """
+    Restore þ in the words of a reviewed thorn report, move any line whose key
+    changes into sorted place, and re-key the ledger rows on the changed lines.
+
+    \f
+
+    Args:
+        data_file: The dictionary text file to correct.
+        state_dir: Where ``ledger.json`` and ``reconcile.lock`` live.
+        dry_run: Report only.
+        apply_review_file: The reviewed thorn report.
+
+    Side Effects:
+        Takes the reconcile lock, rewrites ``ledger.json`` and the data
+        file unless `dry_run`, and prints a summary.
+
+    """  # noqa: D301 - click cuts the help at a real form feed, not at r"\f"
+    run = ThornFixRun(ThornFixer(), data_file=data_file, state_dir=state_dir)
+    try:
+        with acquire(state_dir):
+            report = run.run(read_thorn_rows(apply_review_file), dry_run=dry_run)
+    except LockHeld as exc:
+        print_error(str(exc))
+        sys.exit(1)
+    summary = (
+        f"{'would fix' if dry_run else 'fixed'} þ on {report.fixed_lines} lines "
+        f"({report.applied} rows), {report.moved_lines} moved"
+    )
+    if not dry_run:
+        summary += f"; {report.rows_rekeyed} ledger rows re-keyed"
+    console.print(summary)
+    if report.unmatched:
+        shown = ", ".join(f"{r.key}/{r.token}" for r in report.unmatched[:10])
+        console.print(
+            f"{len(report.unmatched)} rows of the review file matched nothing "
+            f"(already applied, a changed line, or a case for a hand fix): {shown}",
+            markup=False,
+        )
 
 
 @reconcile.command("link-entries")

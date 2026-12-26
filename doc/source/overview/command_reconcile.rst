@@ -138,6 +138,27 @@ request and prints one line, for example
 writes every restored word with its context so it can be checked. A second
 run finds nothing. See ADR 0008.
 
+What ``fix-thorn`` does
+-----------------------
+
+OCR sometimes read þ as ``b`` or ``p``. ``python bin/thorn_report.py
+data/oe_bt.txt thorn_report.tsv`` writes a ranked list of words that may have
+lost a thorn: a rare word with a ``b`` or ``p`` whose þ form the file uses far
+more often. It reads attestation text and the headword field, never italics,
+bold, or ``[bracketed]`` etymology, and it changes nothing. Delete the rows
+that are wrong and pass the file to ``fix-thorn --apply-review-file PATH``.
+
+A row in attestation text changes one letter in place. A row in the headword
+field changes the headword field and the first bold span the same way, and,
+when the key is the folded headword, the key as well (``þ`` folds to ``th``),
+so the line moves to its sorted place, after any line that has the new key.
+Ledger rows and the run snapshot follow the changed lines, and their offsets
+shift by the longer key. Every row is matched against the line as it was, by
+the text around its word, so a changed line is left alone. A row that matches
+nothing (already applied, or a case for a hand fix) is listed and changes
+nothing. ``--dry-run`` reports the counts and writes nothing. A second run
+finds nothing to do. See ADR 0009.
+
 What ``link-entries`` does
 --------------------------
 

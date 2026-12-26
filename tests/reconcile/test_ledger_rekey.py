@@ -75,3 +75,15 @@ def test_nothing_is_written_when_no_line_matches(tmp_path):
     before = (state / "ledger.json").read_bytes()
     assert rekey_lines(state, {OLD: NEW}) == 0
     assert (state / "ledger.json").read_bytes() == before
+
+
+def test_a_longer_new_line_shifts_the_offsets_by_the_difference(tmp_path):
+    longer = "kk" + NEW[1:]  # one more character in the key, before the flag
+    state = _state(tmp_path, [_row(OLD, origin=OLD)])
+    here = Instance(OLD, OLD.index("UNCERTAIN"))
+    _save_run(state, Run("UNCERTAIN", "running", (here,), (), ()))
+    rekey_lines(state, {OLD: longer})
+    (row,) = _load_ledger(state)
+    assert row.offset == longer.index("UNCERTAIN")
+    assert row.origin_offset == longer.index("UNCERTAIN")
+    assert _load_run(state).start == (Instance(longer, longer.index("UNCERTAIN")),)

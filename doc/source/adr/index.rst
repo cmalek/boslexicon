@@ -16,3 +16,4 @@ repository root. A later yes is written there first.
    0006-tell-the-ge-prefix-before-a-long-vowel-from-a-diphthong
    0007-split-smashed-addenda-lines-into-one-entry-each
    0008-restore-the-l-stroke-abbreviation-in-attestations
+   0009-find-and-fix-thorn-misread-as-b-or-p

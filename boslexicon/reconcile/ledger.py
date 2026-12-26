@@ -8,6 +8,7 @@ in a given directory, atomically. See
 ``doc/source/adr/0002-resolve-flags-by-a-main-run-and-a-manual-fix-ledger.rst``
 section 4 and section 5 for the decision this implements.
 """
+
 from __future__ import annotations
 
 import contextlib
@@ -387,9 +388,7 @@ def _resume(directory: Path, run: Run, instances: Sequence[Instance]) -> OpenRun
     return OpenRun(must_exit=False, to_fetch=to_fetch)
 
 
-def _start_new(
-    directory: Path, flag: str, instances: tuple[Instance, ...]
-) -> OpenRun:
+def _start_new(directory: Path, flag: str, instances: tuple[Instance, ...]) -> OpenRun:
     """
     Snapshot `instances` as a fresh ``running`` run for `flag`.
 
@@ -408,9 +407,7 @@ def _start_new(
         if row.raw_line in present_raw_lines:
             # The snapshot below is taken from the file as it is, so this
             # row's origin is its own instance.
-            kept_ledger.append(
-                replace(row, origin_raw_line=None, origin_offset=None)
-            )
+            kept_ledger.append(replace(row, origin_raw_line=None, origin_offset=None))
             surviving.add(row.instance)
         # Else: this flag's row's raw line is gone. The old run was not
         # a running snapshot for this flag, so this is a plain drop, not
@@ -429,9 +426,7 @@ def _start_new(
     return OpenRun(must_exit=False, to_fetch=to_fetch)
 
 
-def open_run(
-    directory: Path, flag: str, instances: Sequence[Instance]
-) -> OpenRun:
+def open_run(directory: Path, flag: str, instances: Sequence[Instance]) -> OpenRun:
     """
     Decide how a ``resolve`` run for `flag` starts.
 
@@ -750,8 +745,9 @@ def rekey_lines(directory: Path, renamed: Mapping[str, str]) -> int:
 
     Args:
         directory: Where ``ledger.json`` and ``run.json`` live.
-        renamed: Each old raw line, mapped to its new text. A new line
-            must be as long as the old one, so every offset still holds.
+        renamed: Each old raw line, mapped to its new text. Any change in
+            length must lie before every flag on the line (in the key), so
+            each offset moves by exactly the length difference.
 
     Side Effects:
         Rewrites ``ledger.json`` and ``run.json``, each only when
@@ -763,20 +759,28 @@ def rekey_lines(directory: Path, renamed: Mapping[str, str]) -> int:
     """
     directory = Path(directory)
 
-    def move(line: str) -> str:
-        return renamed.get(line, line)
+    def move(line: str, offset: int | None = None) -> Any:
+        new = renamed.get(line, line)
+        if offset is None:
+            return new
+        return new, offset + len(new) - len(line)
 
     ledger = _load_ledger(directory)
-    moved = [
-        replace(
-            row,
-            raw_line=move(row.raw_line),
-            origin_raw_line=(
-                None if row.origin_raw_line is None else move(row.origin_raw_line)
-            ),
+    moved = []
+    for row in ledger:
+        raw_line, offset = move(row.raw_line, row.offset)
+        origin_line, origin_offset = row.origin_raw_line, row.origin_offset
+        if origin_line is not None and origin_offset is not None:
+            origin_line, origin_offset = move(origin_line, origin_offset)
+        moved.append(
+            replace(
+                row,
+                raw_line=raw_line,
+                offset=offset,
+                origin_raw_line=origin_line,
+                origin_offset=origin_offset,
+            )
         )
-        for row in ledger
-    ]
     if moved != ledger:
         _save_ledger(directory, moved)
 
@@ -784,7 +788,7 @@ def rekey_lines(directory: Path, renamed: Mapping[str, str]) -> int:
     if run is not None:
 
         def follow(items: tuple[Instance, ...]) -> tuple[Instance, ...]:
-            return tuple(Instance(move(i.raw_line), i.offset) for i in items)
+            return tuple(Instance(*move(i.raw_line, i.offset)) for i in items)
 
         updated = replace(
             run,
