@@ -744,6 +744,59 @@ def record_splits(directory: Path, splits: Mapping[str, Sequence[SplitPart]]) ->
     return dropped
 
 
+def rekey_lines(directory: Path, renamed: Mapping[str, str]) -> int:
+    """
+    Point ledger rows and the run snapshot at lines whose text changed.
+
+    Args:
+        directory: Where ``ledger.json`` and ``run.json`` live.
+        renamed: Each old raw line, mapped to its new text. A new line
+            must be as long as the old one, so every offset still holds.
+
+    Side Effects:
+        Rewrites ``ledger.json`` and ``run.json``, each only when
+        something in it changed.
+
+    Returns:
+        How many ledger rows were re-keyed.
+
+    """
+    directory = Path(directory)
+
+    def move(line: str) -> str:
+        return renamed.get(line, line)
+
+    ledger = _load_ledger(directory)
+    moved = [
+        replace(
+            row,
+            raw_line=move(row.raw_line),
+            origin_raw_line=(
+                None if row.origin_raw_line is None else move(row.origin_raw_line)
+            ),
+        )
+        for row in ledger
+    ]
+    if moved != ledger:
+        _save_ledger(directory, moved)
+
+    run = _load_run(directory)
+    if run is not None:
+
+        def follow(items: tuple[Instance, ...]) -> tuple[Instance, ...]:
+            return tuple(Instance(move(i.raw_line), i.offset) for i in items)
+
+        updated = replace(
+            run,
+            start=follow(run.start),
+            successes=follow(run.successes),
+            repairs=follow(run.repairs),
+        )
+        if updated != run:
+            _save_run(directory, updated)
+    return sum(a != b for a, b in zip(ledger, moved, strict=True))
+
+
 def append_failure(directory: Path, failure: Failure) -> None:
     """
     Record `failure` in the ledger.

@@ -121,6 +121,23 @@ changes nothing. ``--include-review`` splits all of them instead.
 ``--dry-run`` reports the counts and writes nothing. A second run finds
 nothing to split. See ADR 0007.
 
+What ``restore-l-stroke`` does
+------------------------------
+
+OCR read the abbreviation ł (Old English *oððe*, "or") as a one-letter ``l``.
+``restore-l-stroke`` turns it back, but only where a plain word stands on each
+side of the ``l`` in the text of an attestation. It never changes the key,
+the headword field, or anything inside ``<I>`` or ``<B>``. A bare ``l`` in a
+citation or a sense number is nearly always the digit ``1`` (``Bt. 32, l;``,
+``(l) an object``, ``VII. l a.``, ``l Pet. 3, 4``) and is left alone. ł is one
+character like ``l``, so every offset in the ledger still holds: the command
+only re-keys the rows and the run snapshot to the changed lines. It sends no
+request and prints one line, for example
+``restored ł on 1167 lines (1483 words); 52 ledger rows re-keyed``.
+``--dry-run`` reports the counts and writes nothing, and ``--changes-file PATH``
+writes every restored word with its context so it can be checked. A second
+run finds nothing. See ADR 0008.
+
 What ``link-entries`` does
 --------------------------
 

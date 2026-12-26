@@ -23,6 +23,8 @@ from ..services.abbreviation_index import LexiconDataError
 from ..services.entry_backfill import EntryBackfill
 from ..services.entry_split_run import EntrySplitRun
 from ..services.entry_splitter import EntrySplitter, read_accepted
+from ..services.l_stroke import LStrokeRestorer
+from ..services.l_stroke_run import LStrokeRun
 from ..services.lexicon_resources import LexiconResources
 from ..settings import Settings
 from .review_app import run_review
@@ -472,6 +474,73 @@ def split_entries(  # noqa: PLR0913, PLR0917
             f"(already split, or a stale file?): {shown}",
             markup=False,
         )
+
+
+@reconcile.command("restore-l-stroke")
+@click.option(
+    "--data-file",
+    type=click.Path(exists=True, dir_okay=False, path_type=Path),
+    default=str(default_data_file()),
+    show_default=True,
+    help="The dictionary text file to restore.",
+)
+@click.option(
+    "--state-dir",
+    type=click.Path(file_okay=False, path_type=Path),
+    default=str(default_state_dir()),
+    show_default=True,
+    help="Where ledger.json, run.json, and reconcile.lock live.",
+)
+@click.option(
+    "--dry-run", is_flag=True, help="Report what would change; write nothing."
+)
+@click.option(
+    "--changes-file",
+    type=click.Path(dir_okay=False, path_type=Path),
+    default=None,
+    help="Write every restored word, with its context, to this tab-separated file.",
+)
+def restore_l_stroke(
+    data_file: Path, state_dir: Path, dry_run: bool, changes_file: Path | None
+) -> None:
+    """
+    Restore the abbreviation ł where OCR read it as a one-letter ``l`` between
+    two words, and re-key the ledger rows on the changed lines.
+
+    \f
+
+    Args:
+        data_file: The dictionary text file to restore.
+        state_dir: Where ``ledger.json`` and ``reconcile.lock`` live.
+        dry_run: Report only.
+        changes_file: Where to write each restored word.
+
+    Side Effects:
+        Takes the reconcile lock, rewrites ``ledger.json`` and the data
+        file unless `dry_run`, and prints one summary line.
+
+    """  # noqa: D301 - click cuts the help at a real form feed, not at r"\f"
+    run = LStrokeRun(LStrokeRestorer(), data_file=data_file, state_dir=state_dir)
+    try:
+        with acquire(state_dir):
+            report = run.run(dry_run=dry_run)
+    except LockHeld as exc:
+        print_error(str(exc))
+        sys.exit(1)
+    if changes_file is not None:
+        changes_file.write_text(
+            "".join(
+                f"{c.line_number}\t{c.key}\t{c.context!r}\n" for c in report.changes
+            ),
+            encoding="utf-8",
+        )
+    summary = (
+        f"{'would restore' if dry_run else 'restored'} ł on "
+        f"{report.changed_lines} lines ({report.restored} words)"
+    )
+    if not dry_run:
+        summary += f"; {report.rows_rekeyed} ledger rows re-keyed"
+    console.print(summary)
 
 
 @reconcile.command("link-entries")
